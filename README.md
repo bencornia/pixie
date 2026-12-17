@@ -6,11 +6,21 @@ scrolling GIF scenes on the clock.
 
 ## Install
 
+Install with Go 1.26 or later:
+
 ```sh
-git clone --recursive git@personal:bencornia/pixie.git
+go install github.com/bencornia/pixie/cmd/pixie@latest
+pixie doctor --fix
+```
+
+`go install` puts `pixie` in `$(go env GOPATH)/bin`. That folder must be on your `PATH`.
+
+To build from a clone:
+
+```sh
+git clone --recursive https://github.com/bencornia/pixie.git
 cd pixie
 go install ./cmd/pixie
-pixie doctor --fix
 ```
 
 `pixie doctor --fix` installs `esptool` (with `uv` or `pipx`) and adds you to the
@@ -76,7 +86,6 @@ about 2 minutes.
 
 - `backup/tc001-stock-1.7.6.bin` is a full-flash backup of the stock firmware
   with the Wi-Fi settings erased. See `backup/tc001-stock-1.7.6.txt`.
-  Do not publish it: it is Ulanzi firmware.
 - `firmware/awtrix3/` holds the AWTRIX 3 0.98 release image and the boot files
   from `third_party/awtrix3/docs/ulanzi_flasher/firmware/`.
 - `third_party/awtrix3` is the [AWTRIX 3](https://github.com/Blueforcer/awtrix3)
@@ -90,6 +99,17 @@ about 2 minutes.
 - It uses a fixed UTC offset. Run `pixie setup` again when daylight saving time
   starts or ends.
 - It cannot show custom text. Use AWTRIX 3 for `pixie demo`.
+
+## Licenses
+
+- **AWTRIX 3:** the images in `firmware/awtrix3/` and the source in
+  `third_party/awtrix3` are [AWTRIX 3](https://github.com/Blueforcer/awtrix3)
+  by Stephan Mühl (Blueforcer). They are licensed under
+  [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+  `pixie` ships the 0.98 release images without changes. Do not use them for
+  commercial purposes. AWTRIX 3 does not endorse `pixie`.
+- **Stock firmware:** `backup/tc001-stock-1.7.6.bin` is Ulanzi firmware. Ulanzi
+  owns it.
 
 ## Tests
 

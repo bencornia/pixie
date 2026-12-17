@@ -1,0 +1,36 @@
+Ulanzi TC001 stock firmware backup
+==================================
+
+File:        tc001-stock-1.7.6.bin
+Size:        4194304 bytes (4 MiB, full flash, offset 0x000000)
+SHA-256:     2652d9427baf81187ec21ca47974ff5ad07ef7b981c5e325bac10072f252fb16
+Created:     2026-12-07 19:35 MST
+
+The "nvs" partition (offset 0x009000, size 0x005000) is filled with 0xFF
+(the erased state). The ESP32 stores the Wi-Fi SSID and password there, so
+this image holds no Wi-Fi credentials. After a restore the clock starts the
+U-CLOCK setup network and asks for Wi-Fi.
+
+Device
+------
+Chip:        ESP32, 40 MHz crystal
+Flash:       4MB (manufacturer 0x46, device 0x4016)
+Firmware:    1.7.6.3f88348 (ESP SDK v3.3.5-1-g85c43024c)
+
+Partition table (from offset 0x8000)
+------------------------------------
+nvs        data  0x009000  0x005000
+otadata    data  0x00e000  0x002000
+app0       app   0x010000  0x1e0000
+app1       app   0x1f0000  0x1e0000
+spiffs     data  0x3d0000  0x030000
+
+Restore
+-------
+pixie flash
+  or
+esptool --port /dev/ttyUSB0 --baud 115200 --no-stub write-flash 0 tc001-stock-1.7.6.bin
+
+Verify
+------
+sha256sum -c <<< "2652d9427baf81187ec21ca47974ff5ad07ef7b981c5e325bac10072f252fb16  tc001-stock-1.7.6.bin"

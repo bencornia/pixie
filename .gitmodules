@@ -1,0 +1,3 @@
+[submodule "third_party/awtrix3"]
+	path = third_party/awtrix3
+	url = https://github.com/Blueforcer/awtrix3.git

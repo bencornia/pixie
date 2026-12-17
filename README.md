@@ -1,0 +1,102 @@
+# pixie
+
+`pixie` sets up and programs the **Ulanzi TC001** pixel clock (32×8 LEDs, ESP32).
+It flashes firmware over USB, walks you through Wi-Fi and time setup, and shows
+scrolling GIF scenes on the clock.
+
+## Install
+
+```sh
+git clone --recursive git@personal:bencornia/pixie.git
+cd pixie
+go install ./cmd/pixie
+pixie doctor --fix
+```
+
+`pixie doctor --fix` installs `esptool` (with `uv` or `pipx`) and adds you to the
+`dialout` group (with `sudo`). After you join `dialout`, log out and log in again.
+Until then, `pixie` runs `esptool` through `sg dialout`.
+
+## Commands
+
+| Command                      | What it does                                                                                     |
+| ---------------------------- | ------------------------------------------------------------------------------------------------ |
+| `pixie flash [--awtrix3]`    | Writes the stock firmware 1.7.6 (or AWTRIX 3 0.98) over USB and clears the Wi-Fi settings.       |
+| `pixie setup [--awtrix3]`    | Walks you through Wi-Fi setup, then sets the time zone and the display format.                   |
+| `pixie demo <gif>`           | AWTRIX 3 only. Makes the GIF the only app on the clock. It stays after a power cycle.            |
+| `pixie demo <gif> --preview` | Shows the GIF in a browser emulator. It does not change the clock.                               |
+| `pixie demo stop`            | Removes the demo and turns the built-in apps on again.                                           |
+| `pixie device health`        | Reads the clock (firmware, Wi-Fi, battery, memory, time) and fails if its time can be wrong.     |
+| `pixie doctor [--fix]`       | Checks esptool, the `dialout` group, the USB connection, and the clocks on the network.          |
+
+- `flash` finds the USB port. Use `--port` to choose one.
+- The commands that talk to the clock search the local network. Use `--ip` to skip the search.
+- If more than one clock answers, `pixie` asks which one to use.
+- `setup` and `device health` use the time zone of this computer. Use `--tz America/Denver` to change it.
+- `setup --awtrix3` also sets 12-hour time, MM/DD/YY dates, Fahrenheit, and Sunday as the first day.
+
+## GIFs
+
+Each GIF in `gifs/` scrolls "Merry Christmas!" with falling snow, then shows its figures.
+
+`--name Katie` changes the text to "Merry Christmas Katie!". The GIF keeps its
+scene in a comment block, so `pixie` renders it again with the name. Other 32×8
+GIFs get a name line that scrolls before them. The font has A–Z, 0–9, space, and
+`! ? . , ' -`.
+
+To render the GIFs again after you change `internal/scene`:
+
+```sh
+go run ./cmd/gengifs
+```
+
+## Flashing
+
+`pixie flash` uses the ESP32 ROM loader (`esptool --no-stub`) at 115200 baud.
+`--stub` uses the faster esptool stub instead.
+
+At each reset the ESP32 reads GPIO 12 to choose the flash voltage. On the TC001
+this pin floats, so sometimes the ESP32 picks 1.8 V, and the 3.3 V flash chip
+does not answer: esptool prints "Failed to communicate with the flash chip", and
+the chip ID reads as `ff`. When `pixie flash` sees this message, it stops esptool
+before the write, and tries again with a new reset, up to 10 times. In that state
+the chip accepts no data, so a stopped try changes nothing.
+
+`pixie flash` does not erase the whole flash first. It writes the firmware, then
+blank blocks over the Wi-Fi settings and the start of the file area. If a write
+fails, run `pixie flash` again.
+
+The buzzer sounds while the clock is in flash mode, and while it has no firmware.
+Software cannot stop it: no program controls the buzzer pin then.
+
+The stock image is 4 MB, so `pixie flash` takes about 7 minutes. AWTRIX 3 takes
+about 2 minutes.
+
+## Firmware
+
+- `backup/tc001-stock-1.7.6.bin` is a full-flash backup of the stock firmware
+  with the Wi-Fi settings erased. See `backup/tc001-stock-1.7.6.txt`.
+  Do not publish it: it is Ulanzi firmware.
+- `firmware/awtrix3/` holds the AWTRIX 3 0.98 release image and the boot files
+  from `third_party/awtrix3/docs/ulanzi_flasher/firmware/`.
+- `third_party/awtrix3` is the [AWTRIX 3](https://github.com/Blueforcer/awtrix3)
+  source at tag 0.98, as a git submodule. `third_party/go.mod` keeps its Go helper
+  scripts out of the `pixie` module.
+
+### Known limits of the stock firmware
+
+- It gets the time from `worldtimeapi.org`. When that service is down, the clock
+  shows the wrong time.
+- It uses a fixed UTC offset. Run `pixie setup` again when daylight saving time
+  starts or ends.
+- It cannot show custom text. Use AWTRIX 3 for `pixie demo`.
+
+## Tests
+
+```sh
+go test ./...          # all tests, about 10 seconds
+go test -short ./...   # skips the end-to-end test that waits for a fake reboot
+```
+
+The tests use fake clocks (`internal/device/devicetest`) and a fake `esptool`
+runner. They do not touch a real clock.

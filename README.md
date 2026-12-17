@@ -102,6 +102,8 @@ about 2 minutes.
 
 ## Licenses
 
+- **pixie:** the `pixie` source code is licensed under the [MIT License](LICENSE).
+  The MIT License does not cover the firmware below.
 - **AWTRIX 3:** the images in `firmware/awtrix3/` and the source in
   `third_party/awtrix3` are [AWTRIX 3](https://github.com/Blueforcer/awtrix3)
   by Stephan Mühl (Blueforcer). They are licensed under

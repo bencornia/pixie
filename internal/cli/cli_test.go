@@ -180,6 +180,19 @@ func TestSetupAwtrixSetsTimeRebootsAndAppliesPreset(t *testing.T) {
 	}
 }
 
+func TestSetupAwtrixAppliesPresetWhenRebootResponseIsCut(t *testing.T) {
+	f := devicetest.NewAwtrix()
+	defer f.Close()
+	f.RebootCut = true
+	app, out, _ := testApp(t, "\n")
+	if err := run(app, "setup", "--awtrix3", "--ip", f.Host()); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if f.Reboots != 1 || f.Settings["TFORMAT"] != "%l:%M" {
+		t.Errorf("reboots=%d settings=%v", f.Reboots, f.Settings)
+	}
+}
+
 func TestSetupStockSetsOffsetZoneAndFormats(t *testing.T) {
 	f := devicetest.NewStock()
 	defer f.Close()

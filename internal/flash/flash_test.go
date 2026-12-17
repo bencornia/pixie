@@ -24,6 +24,9 @@ type fakeRunner struct {
 func (f *fakeRunner) record(name string, args []string) {
 	c := call{name: name, args: args, files: map[string][]byte{}}
 	for _, a := range args {
+		if st, err := os.Stat(a); err != nil || !st.Mode().IsRegular() {
+			continue
+		}
 		if data, err := os.ReadFile(a); err == nil {
 			c.files[a] = data
 		}

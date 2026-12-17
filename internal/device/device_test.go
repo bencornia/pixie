@@ -119,6 +119,29 @@ func TestShowAppUploadsSavesTurnsOffRotationRebootsAndSwitches(t *testing.T) {
 	}
 }
 
+func TestRebootSucceedsWhenClockRestartsBeforeBodyArrives(t *testing.T) {
+	f := devicetest.NewAwtrix()
+	defer f.Close()
+	f.RebootCut = true
+	if err := device.NewAwtrix(f.Host()).Reboot(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if f.Reboots != 1 {
+		t.Errorf("reboots = %d", f.Reboots)
+	}
+}
+
+func TestRebootReportsHTTPErrors(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "busy", http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	err := device.NewAwtrix(strings.TrimPrefix(srv.URL, "http://")).Reboot(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "503") {
+		t.Errorf("err = %v", err)
+	}
+}
+
 func TestPostJSONReportsHTTPErrors(t *testing.T) {
 	f := devicetest.NewAwtrix()
 	defer f.Close()

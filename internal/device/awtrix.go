@@ -175,9 +175,20 @@ func (a *Awtrix) StopApp(ctx context.Context, name string) error {
 }
 
 // Reboot restarts the clock and waits until the API answers again.
+// The clock restarts 200 ms after it sends the response headers, often before
+// the body arrives, so Reboot does not read the body.
 func (a *Awtrix) Reboot(ctx context.Context) error {
-	if err := a.PostJSON(ctx, "/api/reboot", nil); err != nil {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.Base+"/api/reboot", nil)
+	if err != nil {
 		return err
+	}
+	resp, err := a.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		return fmt.Errorf("POST /api/reboot: %s", resp.Status)
 	}
 	select {
 	case <-ctx.Done():

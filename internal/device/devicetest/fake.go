@@ -25,6 +25,9 @@ type Awtrix struct {
 	Stats    map[string]any
 	Calls    []string
 	Reboots  int
+	// RebootCut makes /api/reboot close the connection after the response
+	// headers and one byte of the body, as the real clock does when it restarts.
+	RebootCut bool
 }
 
 // NewAwtrix starts a fake AWTRIX 3 clock with default settings.
@@ -99,7 +102,18 @@ func (f *Awtrix) serve(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, "OK")
 	case r.URL.Path == "/api/reboot":
 		f.Reboots++
-		fmt.Fprint(w, "OK")
+		if !f.RebootCut {
+			fmt.Fprint(w, "OK")
+			return
+		}
+		conn, buf, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		buf.WriteString("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\nO")
+		buf.Flush()
+		conn.Close()
 	case r.URL.Path == "/edit" && r.Method == http.MethodPost:
 		mr, err := r.MultipartReader()
 		if err != nil {

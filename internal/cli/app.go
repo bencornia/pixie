@@ -56,9 +56,6 @@ func appDeployCmd(app *App) *cobra.Command {
 			if !appNameRe.MatchString(name) {
 				return fmt.Errorf("%q is not an app name; use 1 to 32 letters, digits, _ or -, and give it with --name", name)
 			}
-			if name == AppName {
-				return fmt.Errorf("the name %s belongs to pixie demo; choose another one with --name", AppName)
-			}
 			images := make([][]byte, len(icons))
 			for i, file := range icons {
 				if images[i], err = os.ReadFile(file); err != nil {
@@ -157,9 +154,6 @@ func appRemoveCmd(app *App) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			name := args[0]
-			if name == AppName {
-				return errors.New("this app is the demo; run: pixie demo stop")
-			}
 			info, err := app.chooseClock(ctx, host, device.KindNG)
 			if err != nil {
 				return err

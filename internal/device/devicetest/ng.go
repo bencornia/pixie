@@ -13,8 +13,7 @@ import (
 )
 
 // NG is a fake AWTRIX NG clock. Like the real firmware, it rejects unknown
-// settings, JSON without a JSON content type, and an app order without the
-// disabled list.
+// settings and JSON without a JSON content type.
 type NG struct {
 	*httptest.Server
 	mu          sync.Mutex
@@ -133,17 +132,6 @@ func (f *NG) serve(w http.ResponseWriter, r *http.Request) {
 			list = append(list, entry)
 		}
 		json.NewEncoder(w).Encode(list)
-	case route == "PUT /api/v1/apps/order":
-		names, ok := body["disabled"].([]any)
-		if !ok {
-			ngError(w, http.StatusBadRequest, "invalidJson")
-			return
-		}
-		f.Disabled = nil
-		for _, n := range names {
-			f.Disabled = append(f.Disabled, n.(string))
-		}
-		fmt.Fprint(w, `{"ok":true}`)
 	case route == "PUT /api/v1/apps/active":
 		if !slices.ContainsFunc(f.Apps, func(a map[string]any) bool { return a["name"] == body["name"] }) {
 			ngError(w, http.StatusNotFound, "notFound")
@@ -151,13 +139,6 @@ func (f *NG) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		f.App = body["name"].(string)
 		fmt.Fprint(w, `{"ok":true}`)
-	case isScript && r.Method == http.MethodGet:
-		source, ok := f.Scripts[script]
-		if !ok {
-			ngError(w, http.StatusNotFound, "notFound")
-			return
-		}
-		fmt.Fprint(w, source)
 	case isScript && r.Method == http.MethodPut:
 		source, _ := io.ReadAll(r.Body)
 		if _, ok := f.Scripts[script]; !ok {
@@ -201,14 +182,6 @@ func (f *NG) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.Files[name] = data
-		fmt.Fprint(w, `{"ok":true}`)
-	case route == "DELETE /api/v1/files":
-		path := r.URL.Query().Get("path")
-		if _, ok := f.Files[path]; !ok {
-			ngError(w, http.StatusNotFound, "notFound")
-			return
-		}
-		delete(f.Files, path)
 		fmt.Fprint(w, `{"ok":true}`)
 	default:
 		data, ok := f.Files[r.URL.Path]

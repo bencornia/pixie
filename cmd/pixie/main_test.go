@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/bencornia/pixie/internal/device/devicetest"
-	"github.com/bencornia/pixie/internal/scene"
 )
 
 func buildPixie(t *testing.T) string {
@@ -26,32 +25,26 @@ func TestBinaryListsCommands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	for _, c := range []string{"flash", "setup", "demo", "app", "doctor", "device"} {
+	for _, c := range []string{"flash", "setup", "app", "doctor", "device"} {
 		if !strings.Contains(string(out), c) {
 			t.Errorf("help has no %s command:\n%s", c, out)
 		}
 	}
 }
 
-func TestBinaryDemoShowsNamedSceneOnClock(t *testing.T) {
-	if testing.Short() {
-		t.Skip("waits for the clock reboot delay")
-	}
+func TestBinaryDeploysApp(t *testing.T) {
 	bin := buildPixie(t)
-	f := devicetest.NewAwtrix()
+	f := devicetest.NewNG()
 	defer f.Close()
-	gif := filepath.Join(t.TempDir(), "robot.gif")
-	data, err := scene.RobotCoke().Encode()
-	if err != nil {
+	script := filepath.Join(t.TempDir(), "hello.ax")
+	if err := os.WriteFile(script, []byte("return 1"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	os.WriteFile(gif, data, 0o644)
-	out, err := exec.Command(bin, "demo", gif, "--name", "Katie", "--ip", f.Host()).CombinedOutput()
+	out, err := exec.Command(bin, "app", "deploy", script, "--show", "--ip", f.Host()).CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	s, ok, _ := scene.Saved(f.Files["/ICONS/pixie.gif"])
-	if !ok || s.Name != "Katie" || f.App != "pixie" {
-		t.Errorf("scene=%+v app=%s\n%s", s, f.App, out)
+	if f.Scripts["hello"] != "return 1" || f.App != "hello" {
+		t.Errorf("scripts=%v app=%s\n%s", f.Scripts, f.App, out)
 	}
 }

@@ -181,7 +181,7 @@ func Battery(pct int) doctor.Result {
 func Memory(free int) doctor.Result {
 	r := doctor.Result{Name: "free memory", Detail: fmt.Sprintf("%d KB", free/1024)}
 	if free < 30*1024 {
-		r.Status, r.Detail = doctor.Warn, fmt.Sprintf("%d KB, low; large GIFs can fail", free/1024)
+		r.Status, r.Detail = doctor.Warn, fmt.Sprintf("%d KB, low; large scripts and icons can fail", free/1024)
 	}
 	return r
 }

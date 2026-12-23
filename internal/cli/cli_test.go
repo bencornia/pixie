@@ -20,7 +20,6 @@ import (
 	"github.com/bencornia/pixie/internal/device/devicetest"
 	"github.com/bencornia/pixie/internal/doctor"
 	"github.com/bencornia/pixie/internal/flash"
-	"github.com/bencornia/pixie/internal/scene"
 	"github.com/bencornia/pixie/internal/tz"
 )
 
@@ -68,7 +67,6 @@ func testApp(t *testing.T, input string) (*App, *bytes.Buffer, *recRunner) {
 		Identify:    device.Identify,
 		Scan:        func(context.Context) ([]device.Info, error) { return nil, nil },
 		Zone:        func(string) (tz.Zone, error) { return denver(t), nil },
-		OpenBrowser: func(string) error { return nil },
 		Now:         func() time.Time { return time.Date(2026, 12, 7, 19, 0, 0, 0, time.UTC) },
 		FindTimeout: 2 * time.Second,
 		NGParts:     func() []flash.Part { return []flash.Part{{Offset: 0, Name: "ng.bin", Data: []byte("n")}} },
@@ -265,106 +263,6 @@ func TestSetupFailsWhenClockRunsOtherFirmware(t *testing.T) {
 	}
 }
 
-func writeRobot(t *testing.T) string {
-	t.Helper()
-	data, err := scene.RobotCoke().Encode()
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := filepath.Join(t.TempDir(), "robot.gif")
-	os.WriteFile(p, data, 0o644)
-	return p
-}
-
-func TestDemoWithNameRendersSavedSceneAndShowsIt(t *testing.T) {
-	f := devicetest.NewAwtrix()
-	defer f.Close()
-	app, _, _ := testApp(t, "")
-	if err := run(app, "demo", writeRobot(t), "--name", "Katie", "--ip", f.Host()); err != nil {
-		t.Fatal(err)
-	}
-	s, ok, err := scene.Saved(f.Files["/ICONS/pixie.gif"])
-	if err != nil || !ok || s.Text() != "Merry Christmas Katie!" {
-		t.Errorf("uploaded scene = %+v ok=%v err=%v", s, ok, err)
-	}
-	if f.App != AppName || f.Settings["ATRANS"] != false || f.Reboots != 1 {
-		t.Errorf("app=%s ATRANS=%v reboots=%d", f.App, f.Settings["ATRANS"], f.Reboots)
-	}
-}
-
-func TestDemoWithoutNameUploadsGIFUnchanged(t *testing.T) {
-	f := devicetest.NewAwtrix()
-	defer f.Close()
-	app, _, _ := testApp(t, "")
-	p := writeRobot(t)
-	if err := run(app, "demo", p, "--ip", f.Host()); err != nil {
-		t.Fatal(err)
-	}
-	want, _ := os.ReadFile(p)
-	if !bytes.Equal(f.Files["/ICONS/pixie.gif"], want) {
-		t.Error("GIF changed")
-	}
-}
-
-func TestDemoAndStopOnNG(t *testing.T) {
-	f := devicetest.NewNG()
-	defer f.Close()
-	app, _, _ := testApp(t, "")
-	if err := run(app, "demo", writeRobot(t), "--name", "Katie", "--ip", f.Host()); err != nil {
-		t.Fatal(err)
-	}
-	s, ok, err := scene.Saved(f.Files["/ICONS/pixie.gif"])
-	if err != nil || !ok || s.Text() != "Merry Christmas Katie!" || f.App != AppName {
-		t.Errorf("scene=%+v ok=%v err=%v app=%s", s, ok, err, f.App)
-	}
-	if err := run(app, "demo", "stop", "--ip", f.Host()); err != nil {
-		t.Fatal(err)
-	}
-	if len(f.Scripts) != 0 || len(f.Files) != 0 || len(f.Disabled) != 0 {
-		t.Errorf("scripts=%v files=%v disabled=%v", f.Scripts, f.Files, f.Disabled)
-	}
-}
-
-func TestDemoNeedsAwtrixAndAGIF(t *testing.T) {
-	f := devicetest.NewStock()
-	defer f.Close()
-	app, _, _ := testApp(t, "")
-	if err := run(app, "demo", writeRobot(t), "--ip", f.Host()); err == nil || !strings.HasSuffix(err.Error(), "run: pixie flash") {
-		t.Errorf("err = %v", err)
-	}
-	if err := run(app, "demo"); err == nil {
-		t.Error("demo without a GIF path accepted")
-	}
-	if err := run(app, "demo", writeRobot(t), "--name", "Zoë", "--preview"); err == nil || !strings.Contains(err.Error(), "'ë'") {
-		t.Errorf("err = %v", err)
-	}
-}
-
-func TestDemoPreviewServesEmulatorWithName(t *testing.T) {
-	app, _, _ := testApp(t, "")
-	ctx, cancel := context.WithCancel(context.Background())
-	var page string
-	app.OpenBrowser = func(url string) error {
-		defer cancel()
-		resp, err := http.Get(url)
-		if err != nil {
-			return err
-		}
-		defer resp.Body.Close()
-		b, _ := io.ReadAll(resp.Body)
-		page = string(b)
-		return nil
-	}
-	root := NewRoot(app)
-	root.SetArgs([]string{"demo", writeRobot(t), "--name", "Katie", "--preview"})
-	if err := root.ExecuteContext(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(page, "robot.gif - pixie preview") || !strings.Contains(page, "const FRAMES = [") {
-		t.Errorf("page does not look like the emulator: %.200s", page)
-	}
-}
-
 func TestDoctorPrintsResults(t *testing.T) {
 	app, out, _ := testApp(t, "")
 	app.DoctorEnv = func(host string) doctor.Env {
@@ -402,28 +300,28 @@ func scanOf(hosts ...string) func(context.Context) ([]device.Info, error) {
 	}
 }
 
-func TestDemoAsksWhichClockWhenSeveralAnswer(t *testing.T) {
-	a, b := devicetest.NewAwtrix(), devicetest.NewAwtrix()
+func TestAppDeployAsksWhichClockWhenSeveralAnswer(t *testing.T) {
+	a, b := devicetest.NewNG(), devicetest.NewNG()
 	defer a.Close()
 	defer b.Close()
 	app, out, _ := testApp(t, "7\n2\n")
 	app.Interactive = true
 	app.Scan = scanOf(a.Host(), b.Host())
-	if err := run(app, "demo", writeRobot(t)); err != nil {
+	if err := run(app, "app", "deploy", writeFile(t, "weather.ax", "x")); err != nil {
 		t.Fatal(err)
 	}
 	first, second := a, b
 	if b.Host() < a.Host() {
 		first, second = b, a
 	}
-	if _, ok := second.Files["/ICONS/pixie.gif"]; !ok {
-		t.Error("the second clock in the list did not get the GIF")
+	if _, ok := second.Scripts["weather"]; !ok {
+		t.Error("the second clock in the list did not get the script")
 	}
-	if _, ok := first.Files["/ICONS/pixie.gif"]; ok {
-		t.Error("the first clock got the GIF")
+	if _, ok := first.Scripts["weather"]; ok {
+		t.Error("the first clock got the script")
 	}
 	o := out.String()
-	if !strings.Contains(o, "More than one clock found") || !strings.Contains(o, "awtrix_test") || !strings.Contains(o, "Type a number from 1 to 2") {
+	if !strings.Contains(o, "More than one clock found") || !strings.Contains(o, "awtrixng-a1b2c3") || !strings.Contains(o, "Type a number from 1 to 2") {
 		t.Errorf("output:\n%s", o)
 	}
 }
@@ -468,44 +366,6 @@ func TestDeviceHealthPrintsChecksAndFailsOnBadTime(t *testing.T) {
 	}
 }
 
-func TestDemoStopRemovesAppAndGIFAndRestoresRotation(t *testing.T) {
-	f := devicetest.NewAwtrix()
-	defer f.Close()
-	app, out, _ := testApp(t, "")
-	if err := run(app, "demo", writeRobot(t), "--ip", f.Host()); err != nil {
-		t.Fatal(err)
-	}
-	if err := run(app, "demo", "stop", "--ip", f.Host()); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := f.Apps["pixie"]; ok {
-		t.Error("app still on the clock")
-	}
-	if _, ok := f.Files["/ICONS/pixie.gif"]; ok {
-		t.Error("GIF still on the clock")
-	}
-	for _, k := range device.BuiltinApps {
-		if f.Settings[k] != true {
-			t.Errorf("built-in app %s = %v after stop", k, f.Settings[k])
-		}
-	}
-	if f.Settings["ATRANS"] != true || !strings.Contains(out.String(), "rotates its apps again") {
-		t.Errorf("ATRANS=%v output:\n%s", f.Settings["ATRANS"], out)
-	}
-	if err := run(app, "demo", "stop", "--ip", f.Host()); err != nil {
-		t.Errorf("second stop: %v", err)
-	}
-}
-
-func TestDemoStopRefusesStockClock(t *testing.T) {
-	f := devicetest.NewStock()
-	defer f.Close()
-	app, _, _ := testApp(t, "")
-	if err := run(app, "demo", "stop", "--ip", f.Host()); err == nil || !strings.Contains(err.Error(), "not awtrixng or awtrix3") || len(f.Posts) != 0 {
-		t.Errorf("err=%v posts=%d", err, len(f.Posts))
-	}
-}
-
 func lockedNG() *devicetest.NG {
 	f := devicetest.NewNG()
 	f.User, f.Password = "ben", "secret"
@@ -517,7 +377,7 @@ func TestLockedClockWorksWithEveryCommand(t *testing.T) {
 	defer f.Close()
 	app, out, _ := testApp(t, "\n")
 	app.Login = device.Login{User: "ben", Password: "secret"}
-	for _, args := range [][]string{{"setup"}, {"device", "health"}, {"demo", writeRobot(t)}, {"demo", "stop"}} {
+	for _, args := range [][]string{{"setup"}, {"device", "health"}, {"app", "list"}} {
 		if err := run(app, append(args, "--ip", f.Host())...); err != nil {
 			t.Fatalf("%v: %v\n%s", args, err, out)
 		}
@@ -533,8 +393,8 @@ func TestLockedClockAsksForLogin(t *testing.T) {
 	app, out, _ := testApp(t, "ben\n")
 	app.Interactive = true
 	app.ReadPassword = func() (string, error) { return "secret", nil }
-	if err := run(app, "demo", writeRobot(t), "--ip", f.Host()); err != nil || f.App != AppName {
-		t.Errorf("err=%v app=%s", err, f.App)
+	if err := run(app, "app", "deploy", writeFile(t, "weather.ax", "x"), "--ip", f.Host()); err != nil || f.Scripts["weather"] != "x" {
+		t.Errorf("err=%v scripts=%v", err, f.Scripts)
 	}
 	if !strings.Contains(out.String(), "User name for the clock at "+f.Host()) || strings.Contains(out.String(), "secret") {
 		t.Errorf("output:\n%s", out)

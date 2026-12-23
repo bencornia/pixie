@@ -92,7 +92,7 @@ func (a api) sendJSON(ctx context.Context, method, path string, v any) error {
 	return err
 }
 
-// ReadFile downloads a file from the clock file system, for example /ICONS/pixie.gif.
+// ReadFile downloads a file from the clock file system, for example /DoNotTouch.json.
 func (a api) ReadFile(ctx context.Context, fsPath string) ([]byte, error) {
 	return a.do(ctx, http.MethodGet, fsPath, "", nil)
 }

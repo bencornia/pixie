@@ -40,7 +40,6 @@ type App struct {
 	ReadPassword func() (string, error)
 	Zone         func(string) (tz.Zone, error)
 	DoctorEnv    func(host string) doctor.Env
-	OpenBrowser  func(url string) error
 	Now          func() time.Time
 	FindTimeout  time.Duration
 	FlashPause   time.Duration
@@ -70,7 +69,6 @@ func SystemApp() *App {
 		},
 		Zone:        tz.Lookup,
 		DoctorEnv:   doctor.SystemEnv,
-		OpenBrowser: func(url string) error { return exec.Command("xdg-open", url).Start() },
 		Now:         time.Now,
 		FindTimeout: 5 * time.Minute,
 		FlashPause:  2 * time.Second,
@@ -87,12 +85,12 @@ func NewRoot(app *App) *cobra.Command {
 		Use:   "pixie",
 		Short: "Set up and program the Ulanzi TC001 pixel clock",
 		Long: "pixie flashes the Ulanzi TC001 pixel clock over USB, walks you through its\n" +
-			"Wi-Fi and time setup, and shows scrolling GIF scenes on it.\n\n" +
+			"Wi-Fi and time setup, and manages the apps on it.\n\n" +
 			"If the web login of an AWTRIX NG clock is on, pixie asks for it. To answer\n" +
 			"without a prompt, set PIXIE_USER and PIXIE_PASSWORD.",
 		SilenceUsage: true,
 	}
-	root.AddCommand(flashCmd(app), setupCmd(app), demoCmd(app), appCmd(app), doctorCmd(app), deviceCmd(app))
+	root.AddCommand(flashCmd(app), setupCmd(app), appCmd(app), doctorCmd(app), deviceCmd(app))
 	return root
 }
 

@@ -63,7 +63,6 @@ func TestAppDeployRejectsBadInputBeforeItChangesTheClock(t *testing.T) {
 	good := writeFile(t, "good.ax", "x")
 	cases := map[string][]string{
 		"is not an app name":      {writeFile(t, "my app.ax", "x")},
-		"belongs to pixie demo":   {good, "--name", "pixie"},
 		"no such file":            {good, "--icon", "/nope/sun.gif"},
 		"no such file or directo": {"/nope/app.ax"},
 	}
@@ -109,7 +108,7 @@ func TestAppRemoveDeletesOnlyInstalledApps(t *testing.T) {
 	if err := run(app, "app", "deploy", writeFile(t, "weather.ax", "x"), "--ip", f.Host()); err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string]string{"Time": "built-in app", "nope": "no app nope", "pixie": "pixie demo stop"} {
+	for name, want := range map[string]string{"Time": "built-in app", "nope": "no app nope"} {
 		if err := run(app, "app", "remove", name, "--ip", f.Host()); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: err = %v", name, err)
 		}
@@ -119,5 +118,17 @@ func TestAppRemoveDeletesOnlyInstalledApps(t *testing.T) {
 	}
 	if err := run(app, "app", "remove", "weather", "--ip", f.Host()); err != nil || len(f.Scripts) != 0 || len(f.Apps) != 5 {
 		t.Errorf("err=%v scripts=%v apps=%v", err, f.Scripts, f.Apps)
+	}
+}
+
+func TestAppCommandsNeedNG(t *testing.T) {
+	f := devicetest.NewStock()
+	defer f.Close()
+	for _, args := range [][]string{{"deploy", writeFile(t, "weather.ax", "x")}, {"list"}, {"remove", "weather"}} {
+		app, _, _ := testApp(t, "")
+		err := run(app, append(append([]string{"app"}, args...), "--ip", f.Host())...)
+		if err == nil || !strings.Contains(err.Error(), "runs stock firmware, not awtrixng") || len(f.Posts) != 0 {
+			t.Errorf("%v: err=%v posts=%d", args, err, len(f.Posts))
+		}
 	}
 }

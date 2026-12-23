@@ -3,7 +3,7 @@
 `pixie` sets up and programs the **Ulanzi TC001** pixel clock (32×8 LEDs, ESP32).
 It flashes [AWTRIX NG](https://github.com/Blueforcer/awtrix-ng) over USB (or
 AWTRIX 3, or the stock firmware), walks you through Wi-Fi and time setup, and
-shows scrolling GIF scenes on the clock.
+manages the apps on the clock.
 
 ## Install
 
@@ -34,9 +34,6 @@ Until then, `pixie` runs `esptool` through `sg dialout`.
 | ---------------------------- | ------------------------------------------------------------------------------------------------ |
 | `pixie flash`                | Writes AWTRIX NG 1.3.0 over USB and clears the Wi-Fi settings.                                   |
 | `pixie setup`                | Walks you through Wi-Fi setup, then sets the time zone and the display format.                   |
-| `pixie demo <gif>`           | Makes the GIF the only app on the clock. It stays after a power cycle. Not for stock firmware.   |
-| `pixie demo <gif> --preview` | Shows the GIF in a browser emulator. It does not change the clock.                               |
-| `pixie demo stop`            | Removes the demo and turns the other apps on again.                                              |
 | `pixie app deploy <script>`  | Installs a Berry script as an app, or replaces it. AWTRIX NG only.                               |
 | `pixie app list`             | Lists the apps on the clock with their state and their errors. AWTRIX NG only.                   |
 | `pixie app remove <name>`    | Deletes a script with its saved data, or a pushed app. AWTRIX NG only.                           |
@@ -82,21 +79,6 @@ pixie app deploy hello.ax --show
 - `pixie app list` also shows the errors that occur later, while a script runs.
 - `pixie app remove` does not remove the icons.
 
-## GIFs
-
-Each GIF in `gifs/` scrolls "Merry Christmas!" with falling snow, then shows its figures.
-
-`--name Katie` changes the text to "Merry Christmas Katie!". The GIF keeps its
-scene in a comment block, so `pixie` renders it again with the name. Other 32×8
-GIFs get a name line that scrolls before them. The font has A–Z, 0–9, space, and
-`! ? . , ' -`.
-
-To render the GIFs again after you change `internal/scene`:
-
-```sh
-go run ./cmd/gengifs
-```
-
 ## Flashing
 
 `pixie flash` uses the ESP32 ROM loader (`esptool --no-stub`) at 115200 baud.
@@ -132,13 +114,6 @@ The stock image is 4 MB, so `pixie flash --stock` takes about 7 minutes. AWTRIX 
   source at tag 0.98, as a git submodule. `third_party/go.mod` keeps its Go helper
   scripts out of the `pixie` module.
 
-### The demo on AWTRIX NG
-
-AWTRIX NG drops pushed apps at a restart, but it keeps scripts. So `pixie demo`
-uploads the GIF as an icon and installs a small script, `pixie`, that draws it.
-The script also keeps the list of the apps that were off before the demo, so
-`pixie demo stop` leaves those apps off.
-
 ### The web login of AWTRIX NG
 
 The login is off by default. `pixie device login` asks for a new user name and a new
@@ -159,7 +134,7 @@ has no HTTPS, so the password goes over your network without encryption.
   shows the wrong time.
 - It uses a fixed UTC offset. Run `pixie setup --stock` again when daylight saving time
   starts or ends.
-- It cannot show custom text. Use AWTRIX NG or AWTRIX 3 for `pixie demo`.
+- It cannot show custom text. Use AWTRIX NG for apps.
 
 ## Licenses
 
@@ -185,8 +160,7 @@ has no HTTPS, so the password goes over your network without encryption.
 ## Tests
 
 ```sh
-go test ./...          # all tests, about 10 seconds
-go test -short ./...   # skips the end-to-end test that waits for a fake reboot
+go test ./...
 ```
 
 The tests use fake clocks (`internal/device/devicetest`) and a fake `esptool`

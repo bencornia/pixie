@@ -13,14 +13,13 @@ import (
 	"sync"
 )
 
-// Awtrix is a fake AWTRIX 3 clock. It keeps uploaded files, settings and
-// custom apps, and records every API call.
+// Awtrix is a fake AWTRIX 3 clock. It keeps uploaded files and settings,
+// and records every API call.
 type Awtrix struct {
 	*httptest.Server
 	mu       sync.Mutex
 	Files    map[string][]byte
 	Settings map[string]any
-	Apps     map[string]map[string]any
 	App      string
 	Stats    map[string]any
 	Calls    []string
@@ -37,7 +36,6 @@ func NewAwtrix() *Awtrix {
 			"/DoNotTouch.json": []byte(`{"NTP Server":"de.pool.ntp.org","Timezone":"CET-1CEST,M3.5.0,M10.5.0/3","Broker":""}`),
 		},
 		Settings: map[string]any{"TMODE": 1.0, "TFORMAT": "%H %M", "DFORMAT": "%d.%m.%y", "SOM": true, "CEL": true, "ATRANS": true},
-		Apps:     map[string]map[string]any{},
 		App:      "Time",
 		Stats:    map[string]any{"bat": 92, "wifi_signal": -55, "uptime": 3725, "ram": 120000},
 	}
@@ -70,35 +68,6 @@ func (f *Awtrix) serve(w http.ResponseWriter, r *http.Request) {
 		for k, val := range v {
 			f.Settings[k] = val
 		}
-		fmt.Fprint(w, "OK")
-	case r.URL.Path == "/api/custom":
-		body, _ := io.ReadAll(r.Body)
-		name := r.URL.Query().Get("name")
-		if len(body) == 0 || string(body) == "{}" {
-			delete(f.Apps, name)
-			fmt.Fprint(w, "OK")
-			return
-		}
-		var v map[string]any
-		json.Unmarshal(body, &v)
-		f.Apps[name] = v
-		fmt.Fprint(w, "OK")
-	case r.URL.Path == "/edit" && r.Method == http.MethodDelete:
-		path := r.URL.Query().Get("path")
-		if _, ok := f.Files[path]; !ok {
-			http.NotFound(w, r)
-			return
-		}
-		delete(f.Files, path)
-		fmt.Fprint(w, "OK")
-	case r.URL.Path == "/api/switch":
-		var v map[string]string
-		json.NewDecoder(r.Body).Decode(&v)
-		if _, ok := f.Apps[v["name"]]; !ok {
-			http.Error(w, "no such app", http.StatusNotFound)
-			return
-		}
-		f.App = v["name"]
 		fmt.Fprint(w, "OK")
 	case r.URL.Path == "/api/reboot":
 		f.Reboots++

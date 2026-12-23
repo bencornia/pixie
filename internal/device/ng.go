@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"strings"
 )
 
 // NG is a client for the AWTRIX NG HTTP API of one clock.
@@ -70,9 +69,6 @@ const ngBoard = "awtrixng"
 
 // ngChallenge is the WWW-Authenticate header of an AWTRIX NG clock with the web login on.
 const ngChallenge = `Basic realm="AWTRIX NG"`
-
-// ngDisabledPrefix starts the script line that lists the apps that were off before the demo.
-const ngDisabledPrefix = "# pixie-disabled "
 
 // NewNG returns a client for the clock at host (an IP address or host name).
 func NewNG(host string) *NG {
@@ -178,100 +174,5 @@ func (n *NG) Activate(ctx context.Context, name string) error {
 // RemoveApp deletes a script with its saved data, or a pushed app.
 func (n *NG) RemoveApp(ctx context.Context, name string) error {
 	_, err := n.do(ctx, http.MethodDelete, "/api/v1/apps/"+url.PathEscape(name), "", nil)
-	return err
-}
-
-// setDisabled turns off the named apps and turns on every other app.
-func (n *NG) setDisabled(ctx context.Context, names []string) error {
-	return n.sendJSON(ctx, http.MethodPut, "/api/v1/apps/order", map[string]any{"disabled": names})
-}
-
-// disabledBeforeDemo returns the apps that were off before the demo started.
-// The demo script keeps them in a comment, so the list survives a second demo
-// and a power cycle. It reports false if the demo is not on the clock.
-func (n *NG) disabledBeforeDemo(ctx context.Context, name string, list []NGApp) ([]string, bool, error) {
-	off := []string{}
-	for _, app := range list {
-		if app.Name == name && app.Origin == "script" {
-			source, err := n.do(ctx, http.MethodGet, "/api/v1/apps/script/"+name, "", nil)
-			if err != nil {
-				return nil, true, err
-			}
-			for line := range strings.Lines(string(source)) {
-				if rest, ok := strings.CutPrefix(line, ngDisabledPrefix); ok {
-					if err := json.Unmarshal([]byte(rest), &off); err != nil {
-						return nil, true, fmt.Errorf("read the demo script: %w", err)
-					}
-				}
-			}
-			return off, true, nil
-		}
-		if !app.Enabled && app.Origin != "module" {
-			off = append(off, app.Name)
-		}
-	}
-	return off, false, nil
-}
-
-// ShowApp uploads gif as an icon, installs a script that draws it, and turns
-// off every other app that shows something. AWTRIX NG drops pushed apps at a
-// restart, but it keeps scripts.
-func (n *NG) ShowApp(ctx context.Context, name string, gif []byte) error {
-	list, err := n.Apps(ctx)
-	if err != nil {
-		return err
-	}
-	before, _, err := n.disabledBeforeDemo(ctx, name, list)
-	if err != nil {
-		return err
-	}
-	if err := n.UploadIcon(ctx, name+".gif", gif); err != nil {
-		return err
-	}
-	saved, err := json.Marshal(before)
-	if err != nil {
-		return err
-	}
-	source := fmt.Sprintf("# @name %s\n%s%s\nclass Demo\n  def draw()\n    clear()\n    icon(%q, 0, 0)\n  end\nend\nreturn Demo()\n",
-		name, ngDisabledPrefix, saved, name)
-	if err := n.InstallScript(ctx, name, []byte(source)); err != nil {
-		return fmt.Errorf("install the demo script: %w", err)
-	}
-	off := []string{}
-	for _, app := range list {
-		if app.Name != name && app.Origin != "module" && (!app.Enabled || !app.Headless) {
-			off = append(off, app.Name)
-		}
-	}
-	if err := n.setDisabled(ctx, off); err != nil {
-		return err
-	}
-	return n.Activate(ctx, name)
-}
-
-// StopApp removes the demo script and its GIF, and turns on the apps that were
-// on before the demo. It does nothing to a script or a GIF that is not there.
-func (n *NG) StopApp(ctx context.Context, name string) error {
-	list, err := n.Apps(ctx)
-	if err != nil {
-		return err
-	}
-	before, running, err := n.disabledBeforeDemo(ctx, name, list)
-	if err != nil {
-		return err
-	}
-	if running {
-		if err := n.setDisabled(ctx, before); err != nil {
-			return err
-		}
-		if err := n.RemoveApp(ctx, name); err != nil {
-			return err
-		}
-	}
-	gif := "/ICONS/" + name + ".gif"
-	if _, err := n.ReadFile(ctx, gif); err != nil {
-		return nil
-	}
-	_, err = n.do(ctx, http.MethodDelete, "/api/v1/files?path="+url.QueryEscape(gif), "", nil)
 	return err
 }

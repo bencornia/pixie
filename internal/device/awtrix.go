@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
-	"strings"
 	"time"
 )
 
@@ -78,39 +76,6 @@ func (a *Awtrix) SetTime(ctx context.Context, posixTZ, ntpServer string) error {
 	return a.Upload(ctx, "/DoNotTouch.json", out)
 }
 
-// BuiltinApps are the settings that turn the AWTRIX 3 built-in apps on or off:
-// time, date, humidity, temperature, and battery.
-var BuiltinApps = []string{"TIM", "DAT", "HUM", "TEMP", "BAT"}
-
-// appSettings returns the settings that turn app rotation and the built-in apps
-// on or off. With all of them off, the custom app is the only app, also after
-// the clock restarts.
-func appSettings(on bool) map[string]any {
-	v := map[string]any{"ATRANS": on}
-	for _, k := range BuiltinApps {
-		v[k] = on
-	}
-	return v
-}
-
-// StopApp removes the custom app and its GIF, and turns app rotation and the
-// built-in apps on again.
-// It does nothing to an app or a GIF that is not there.
-func (a *Awtrix) StopApp(ctx context.Context, name string) error {
-	if _, err := a.do(ctx, http.MethodPost, "/api/custom?name="+url.QueryEscape(name), "application/json", strings.NewReader("")); err != nil {
-		return err
-	}
-	if err := a.PostJSON(ctx, "/api/settings", appSettings(true)); err != nil {
-		return err
-	}
-	gif := "/ICONS/" + name + ".gif"
-	if _, err := a.ReadFile(ctx, gif); err != nil {
-		return nil
-	}
-	_, err := a.do(ctx, http.MethodDelete, "/edit?path="+url.QueryEscape(gif), "", nil)
-	return err
-}
-
 // Reboot restarts the clock and waits until the API answers again.
 // The clock restarts 200 ms after it sends the response headers, often before
 // the body arrives, so Reboot does not read the body.
@@ -159,23 +124,4 @@ func WaitFor(ctx context.Context, try func(context.Context) error) error {
 		case <-time.After(PollInterval):
 		}
 	}
-}
-
-// ShowApp uploads gif as the icon of a saved custom app, turns off the app
-// rotation and the built-in apps so the app is the only one (also after a power
-// cycle), reboots so the GIF player loads the new file, and switches to the app.
-func (a *Awtrix) ShowApp(ctx context.Context, name string, gif []byte) error {
-	if err := a.Upload(ctx, "/ICONS/"+name+".gif", gif); err != nil {
-		return err
-	}
-	if err := a.PostJSON(ctx, "/api/custom?name="+url.QueryEscape(name), map[string]any{"icon": name, "save": true}); err != nil {
-		return err
-	}
-	if err := a.PostJSON(ctx, "/api/settings", appSettings(false)); err != nil {
-		return err
-	}
-	if err := a.Reboot(ctx); err != nil {
-		return err
-	}
-	return a.PostJSON(ctx, "/api/switch", map[string]any{"name": name})
 }

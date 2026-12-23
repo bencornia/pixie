@@ -96,29 +96,6 @@ func TestSetTimeKeepsOtherConfig(t *testing.T) {
 	}
 }
 
-func TestShowAppUploadsSavesTurnsOffRotationRebootsAndSwitches(t *testing.T) {
-	f := devicetest.NewAwtrix()
-	defer f.Close()
-	a := device.NewAwtrix(f.Host())
-	if err := a.ShowApp(context.Background(), "pixie", []byte("GIF89a...")); err != nil {
-		t.Fatal(err)
-	}
-	if string(f.Files["/ICONS/pixie.gif"]) != "GIF89a..." {
-		t.Error("GIF not uploaded")
-	}
-	if app := f.Apps["pixie"]; app["icon"] != "pixie" || app["save"] != true {
-		t.Errorf("app = %v", app)
-	}
-	for _, k := range device.BuiltinApps {
-		if f.Settings[k] != false {
-			t.Errorf("built-in app %s = %v, want false", k, f.Settings[k])
-		}
-	}
-	if f.Settings["ATRANS"] != false || f.Reboots != 1 || f.App != "pixie" {
-		t.Errorf("ATRANS=%v reboots=%d app=%s", f.Settings["ATRANS"], f.Reboots, f.App)
-	}
-}
-
 func TestRebootSucceedsWhenClockRestartsBeforeBodyArrives(t *testing.T) {
 	f := devicetest.NewAwtrix()
 	defer f.Close()

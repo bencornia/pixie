@@ -115,7 +115,10 @@ func setupCmd(app *App) *cobra.Command {
 				}
 			}
 			app.printf("Set 12-hour time, MM/DD/YY dates, Fahrenheit, and Sunday as the first day of the week.\n")
-			app.printf("The clock is ready at %s. Try: pixie demo gifs/robot-coke.gif --ip %s\n", info.Host, info.Host)
+			app.printf("The clock is ready at %s.\n", info.Host)
+			if info.Kind == device.KindNG {
+				app.printf("To install an app, run: pixie app deploy <script> --ip %s\n", info.Host)
+			}
 			return nil
 		},
 	}

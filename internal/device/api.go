@@ -11,10 +11,28 @@ import (
 	"time"
 )
 
-// api sends HTTP requests to one clock.
+// Login is the user name and the password of the web login of a clock.
+type Login struct {
+	User     string
+	Password string
+}
+
+// LoginError means that the clock refused a request without a correct login.
+// Challenge is the WWW-Authenticate header of the answer.
+type LoginError struct {
+	Challenge string
+}
+
+// Error returns the message for a refused request.
+func (e LoginError) Error() string {
+	return "the web login is missing or wrong"
+}
+
+// api sends HTTP requests to one clock, with the login if it has a user name.
 type api struct {
-	Base string
-	HTTP *http.Client
+	Base  string
+	HTTP  *http.Client
+	Login Login
 }
 
 // newAPI returns an api for the clock at host (an IP address or host name).
@@ -31,6 +49,9 @@ func (a api) do(ctx context.Context, method, path, contentType string, body io.R
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
+	if a.Login.User != "" {
+		req.SetBasicAuth(a.Login.User, a.Login.Password)
+	}
 	resp, err := a.HTTP.Do(req)
 	if err != nil {
 		return nil, err
@@ -39,6 +60,9 @@ func (a api) do(ctx context.Context, method, path, contentType string, body io.R
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, err
+	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		return nil, LoginError{Challenge: resp.Header.Get("WWW-Authenticate")}
 	}
 	if resp.StatusCode/100 != 2 {
 		return nil, fmt.Errorf("%s %s: %s: %s", method, path, resp.Status, bytes.TrimSpace(data))

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 
 	"github.com/bencornia/pixie"
@@ -34,16 +35,19 @@ type App struct {
 	Identify    func(context.Context, string) (device.Info, error)
 	Scan        func(context.Context) ([]device.Info, error)
 	Interactive bool
-	Zone        func(string) (tz.Zone, error)
-	DoctorEnv   func(host string) doctor.Env
-	OpenBrowser func(url string) error
-	Now         func() time.Time
-	FindTimeout time.Duration
-	FlashPause  time.Duration
-	TimeAPI     func(context.Context) error
-	NGParts     func() []flash.Part
-	StockParts  func() []flash.Part
-	AwtrixParts func() []flash.Part
+	// Login is the web login for a locked clock. Empty fields are asked for.
+	Login        device.Login
+	ReadPassword func() (string, error)
+	Zone         func(string) (tz.Zone, error)
+	DoctorEnv    func(host string) doctor.Env
+	OpenBrowser  func(url string) error
+	Now          func() time.Time
+	FindTimeout  time.Duration
+	FlashPause   time.Duration
+	TimeAPI      func(context.Context) error
+	NGParts      func() []flash.Part
+	StockParts   func() []flash.Part
+	AwtrixParts  func() []flash.Part
 }
 
 // SystemApp returns the App for the real computer.
@@ -59,6 +63,11 @@ func SystemApp() *App {
 		Identify:    device.Identify,
 		Scan:        device.Scan,
 		Interactive: isTerminal(os.Stdin),
+		Login:       device.Login{User: os.Getenv("PIXIE_USER"), Password: os.Getenv("PIXIE_PASSWORD")},
+		ReadPassword: func() (string, error) {
+			b, err := term.ReadPassword(os.Stdin.Fd())
+			return string(b), err
+		},
 		Zone:        tz.Lookup,
 		DoctorEnv:   doctor.SystemEnv,
 		OpenBrowser: func(url string) error { return exec.Command("xdg-open", url).Start() },
@@ -78,7 +87,9 @@ func NewRoot(app *App) *cobra.Command {
 		Use:   "pixie",
 		Short: "Set up and program the Ulanzi TC001 pixel clock",
 		Long: "pixie flashes the Ulanzi TC001 pixel clock over USB, walks you through its\n" +
-			"Wi-Fi and time setup, and shows scrolling GIF scenes on it.",
+			"Wi-Fi and time setup, and shows scrolling GIF scenes on it.\n\n" +
+			"If the web login of an AWTRIX NG clock is on, pixie asks for it. To answer\n" +
+			"without a prompt, set PIXIE_USER and PIXIE_PASSWORD.",
 		SilenceUsage: true,
 	}
 	root.AddCommand(flashCmd(app), setupCmd(app), demoCmd(app), doctorCmd(app), deviceCmd(app))
@@ -100,8 +111,8 @@ func (a *App) ask(prompt string) (string, error) {
 	return strings.TrimSpace(line), nil
 }
 
-// errInput marks a failed answer to a prompt, which a retry cannot fix.
-var errInput = errors.New("no answer")
+// errInput marks a missing or wrong answer from the user, which a retry cannot fix.
+var errInput = errors.New("input needed")
 
 // isTerminal reports whether f is a terminal, so pixie can ask questions.
 func isTerminal(f *os.File) bool {
@@ -120,7 +131,7 @@ func describe(c device.Info) string {
 
 // chooseClock returns the clock at host, or searches the network. If it finds
 // more than one clock with a wanted firmware (any firmware if want is empty),
-// it asks which one to use.
+// it asks which one to use. It unlocks the clock if the web login is on.
 func (a *App) chooseClock(ctx context.Context, host string, want ...device.Kind) (device.Info, error) {
 	var names []string
 	for _, k := range want {
@@ -132,7 +143,10 @@ func (a *App) chooseClock(ctx context.Context, host string, want ...device.Kind)
 		if err == nil && len(want) > 0 && !slices.Contains(want, info.Kind) {
 			err = fmt.Errorf("the clock at %s runs %s firmware, not %s", info.Host, info.Kind, wanted)
 		}
-		return info, err
+		if err != nil {
+			return info, err
+		}
+		return a.unlock(ctx, info)
 	}
 	all, err := a.Scan(ctx)
 	if err != nil {
@@ -150,7 +164,7 @@ func (a *App) chooseClock(ctx context.Context, host string, want ...device.Kind)
 	case len(found) == 0:
 		return device.Info{}, errors.New("no clock found on the local network; give its address with --ip")
 	case len(found) == 1:
-		return found[0], nil
+		return a.unlock(ctx, found[0])
 	}
 	var list strings.Builder
 	for i, c := range found {
@@ -167,10 +181,42 @@ func (a *App) chooseClock(ctx context.Context, host string, want ...device.Kind)
 		}
 		var n int
 		if _, err := fmt.Sscan(answer, &n); err == nil && n >= 1 && n <= len(found) {
-			return found[n-1], nil
+			return a.unlock(ctx, found[n-1])
 		}
 		a.printf("Type a number from 1 to %d.\n", len(found))
 	}
+}
+
+// unlock returns the clock with the web login. It asks for the parts of the
+// login that are not set. It does nothing to a clock that is not locked.
+func (a *App) unlock(ctx context.Context, info device.Info) (device.Info, error) {
+	if !info.Locked {
+		return info, nil
+	}
+	if (a.Login.User == "" || a.Login.Password == "") && !a.Interactive {
+		return info, fmt.Errorf("%w: the clock at %s needs a login; set PIXIE_USER and PIXIE_PASSWORD", errInput, info.Host)
+	}
+	if a.Login.User == "" {
+		user, err := a.ask(fmt.Sprintf("User name for the clock at %s: ", info.Host))
+		if err != nil {
+			return info, fmt.Errorf("%w: %v", errInput, err)
+		}
+		a.Login.User = user
+	}
+	if a.Login.Password == "" {
+		a.printf("Password for %s: ", a.Login.User)
+		password, err := a.ReadPassword()
+		a.printf("\n")
+		if err != nil {
+			return info, fmt.Errorf("%w: %v", errInput, err)
+		}
+		a.Login.Password = password
+	}
+	open, err := info.Unlock(ctx, a.Login)
+	if _, refused := errors.AsType[device.LoginError](err); refused {
+		return info, fmt.Errorf("%w: the clock at %s refused the user name or the password", errInput, info.Host)
+	}
+	return open, err
 }
 
 // firmwareFlags adds --awtrix3 and --stock to a command and returns a function

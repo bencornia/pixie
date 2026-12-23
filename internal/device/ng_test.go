@@ -2,6 +2,9 @@ package device_test
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -26,6 +29,41 @@ func TestIdentifyRejectsTC002(t *testing.T) {
 	f.State["boardType"] = "tc002"
 	if info, err := device.Identify(context.Background(), f.Host()); err == nil {
 		t.Errorf("a TC002 is identified as %+v", info)
+	}
+}
+
+func TestIdentifyLockedNGAndUnlock(t *testing.T) {
+	f := devicetest.NewNG()
+	defer f.Close()
+	f.User, f.Password = "ben", "secret"
+	info, err := device.Identify(context.Background(), f.Host())
+	if err != nil || info.Kind != device.KindNG || !info.Locked {
+		t.Fatalf("info=%+v err=%v", info, err)
+	}
+	if _, err := info.Unlock(context.Background(), device.Login{User: "ben", Password: "wrong"}); !errors.As(err, new(device.LoginError)) {
+		t.Errorf("err = %v", err)
+	}
+	open, err := info.Unlock(context.Background(), device.Login{User: "ben", Password: "secret"})
+	if err != nil || open.Locked || open.Version != "1.3.0" || open.Name != "awtrixng-a1b2c3" {
+		t.Errorf("info=%+v err=%v", open, err)
+	}
+	if _, err := open.NG().Time(context.Background()); err != nil {
+		t.Errorf("the client does not use the login: %v", err)
+	}
+	f.State["boardType"] = "tc002"
+	if _, err := info.Unlock(context.Background(), open.Login); !errors.Is(err, device.ErrNotClock) {
+		t.Errorf("TC002: err = %v", err)
+	}
+}
+
+func TestIdentifyRejectsOtherDeviceWithLogin(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Basic realm="Router"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	if info, err := device.Identify(context.Background(), strings.TrimPrefix(srv.URL, "http://")); err == nil {
+		t.Errorf("a router is identified as %+v", info)
 	}
 }
 

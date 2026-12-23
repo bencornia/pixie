@@ -20,23 +20,34 @@ const (
 	KindNG     Kind = "awtrixng"
 )
 
-// Info describes a clock found on the network.
+// Info describes a clock found on the network. Locked means that the web login
+// is on and Unlock must run first.
 type Info struct {
 	Host    string
 	Kind    Kind
 	Version string
 	Name    string
+	Locked  bool
+	Login   Login
 }
+
+// lockedVersion is the Version of a locked clock, which does not tell its version.
+const lockedVersion = "(login)"
 
 // ErrNotClock means that the host answered, but it is not a TC001 clock.
 var ErrNotClock = errors.New("not a TC001 clock")
 
-// Identify asks host which firmware it runs.
+// Identify asks host which firmware it runs. It sends no login, because Scan
+// asks every host on the network.
 func Identify(ctx context.Context, host string) (Info, error) {
 	n := NewNG(host)
 	n.HTTP.Timeout = 3 * time.Second
-	if st, err := n.State(ctx); err == nil && st.BoardType == ngBoard {
+	st, err := n.State(ctx)
+	if err == nil && st.BoardType == ngBoard {
 		return Info{Host: host, Kind: KindNG, Version: st.Version, Name: st.Hostname}, nil
+	}
+	if login, ok := errors.AsType[LoginError](err); ok && login.Challenge == ngChallenge {
+		return Info{Host: host, Kind: KindNG, Version: lockedVersion, Locked: true}, nil
 	}
 	a := NewAwtrix(host)
 	a.HTTP.Timeout = 3 * time.Second

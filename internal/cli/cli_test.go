@@ -8,9 +8,11 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -501,5 +503,153 @@ func TestDemoStopRefusesStockClock(t *testing.T) {
 	app, _, _ := testApp(t, "")
 	if err := run(app, "demo", "stop", "--ip", f.Host()); err == nil || !strings.Contains(err.Error(), "not awtrixng or awtrix3") || len(f.Posts) != 0 {
 		t.Errorf("err=%v posts=%d", err, len(f.Posts))
+	}
+}
+
+func lockedNG() *devicetest.NG {
+	f := devicetest.NewNG()
+	f.User, f.Password = "ben", "secret"
+	return f
+}
+
+func TestLockedClockWorksWithEveryCommand(t *testing.T) {
+	f := lockedNG()
+	defer f.Close()
+	app, out, _ := testApp(t, "\n")
+	app.Login = device.Login{User: "ben", Password: "secret"}
+	for _, args := range [][]string{{"setup"}, {"device", "health"}, {"demo", writeRobot(t)}, {"demo", "stop"}} {
+		if err := run(app, append(args, "--ip", f.Host())...); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+	}
+	if f.System["tzName"] != "America/Denver" || strings.Contains(out.String(), "secret") {
+		t.Errorf("system=%v output:\n%s", f.System, out)
+	}
+}
+
+func TestLockedClockAsksForLogin(t *testing.T) {
+	f := lockedNG()
+	defer f.Close()
+	app, out, _ := testApp(t, "ben\n")
+	app.Interactive = true
+	app.ReadPassword = func() (string, error) { return "secret", nil }
+	if err := run(app, "demo", writeRobot(t), "--ip", f.Host()); err != nil || f.App != AppName {
+		t.Errorf("err=%v app=%s", err, f.App)
+	}
+	if !strings.Contains(out.String(), "User name for the clock at "+f.Host()) || strings.Contains(out.String(), "secret") {
+		t.Errorf("output:\n%s", out)
+	}
+}
+
+func TestLockedClockFailsAtOnceWithoutCorrectLogin(t *testing.T) {
+	f := lockedNG()
+	defer f.Close()
+	cases := map[string]device.Login{
+		"set PIXIE_USER and PIXIE_PASSWORD":     {},
+		"refused the user name or the password": {User: "ben", Password: "wrong"},
+	}
+	for want, login := range cases {
+		app, _, _ := testApp(t, "\n")
+		app.Login = login
+		err := run(app, "setup", "--ip", f.Host())
+		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "clock not found") {
+			t.Errorf("err = %v, want %q", err, want)
+		}
+	}
+}
+
+func TestSearchSendsLoginOnlyToTheChosenClock(t *testing.T) {
+	f, open := lockedNG(), devicetest.NewStock()
+	defer f.Close()
+	defer open.Close()
+	var leaked atomic.Bool
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			leaked.Store(true)
+		}
+		w.Header().Set("WWW-Authenticate", `Basic realm="Router"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer other.Close()
+	app, out, _ := testApp(t, "\n")
+	app.Login = device.Login{User: "ben", Password: "secret"}
+	app.Scan = scanOf(strings.TrimPrefix(other.URL, "http://"), open.Host(), f.Host())
+	if err := run(app, "setup"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if leaked.Load() || f.System["tzName"] != "America/Denver" {
+		t.Errorf("leaked=%v system=%v", leaked.Load(), f.System)
+	}
+}
+
+func passwords(list ...string) func() (string, error) {
+	return func() (string, error) {
+		if len(list) == 0 {
+			return "", io.EOF
+		}
+		p := list[0]
+		list = list[1:]
+		return p, nil
+	}
+}
+
+func TestDeviceLoginSetsChangesAndTurnsOffLogin(t *testing.T) {
+	f := devicetest.NewNG()
+	defer f.Close()
+	steps := []struct {
+		args           []string
+		input          string
+		typed          []string
+		user, password string
+	}{
+		{nil, "ben\n", []string{"one", "one"}, "ben", "one"},
+		{nil, "ben\nkatie\n", []string{"one", "two", "two"}, "katie", "two"},
+		{[]string{"--off"}, "katie\n", []string{"two"}, "", ""},
+	}
+	for _, s := range steps {
+		app, out, _ := testApp(t, s.input)
+		app.Interactive = true
+		app.ReadPassword = passwords(s.typed...)
+		if err := run(app, append([]string{"device", "login", "--ip", f.Host()}, s.args...)...); err != nil {
+			t.Fatalf("%+v: %v\n%s", s, err, out)
+		}
+		if f.User != s.user || f.Password != s.password || f.System["hostname"] != "kitchen" {
+			t.Errorf("%+v: user=%q password=%q system=%v", s, f.User, f.Password, f.System)
+		}
+	}
+}
+
+func TestDeviceLoginRejectsBadInputAndKeepsLoginOff(t *testing.T) {
+	cases := []struct {
+		input       string
+		typed       []string
+		interactive bool
+		want        string
+	}{
+		{"ben\n", []string{"one", "two"}, true, "not the same"},
+		{"ben\n", []string{"", ""}, true, "password must not be empty"},
+		{"\n", nil, true, "user name must not"},
+		{"a:b\n", nil, true, "colon"},
+		{"ben\n", []string{"one", "one"}, false, "in a terminal"},
+	}
+	for _, c := range cases {
+		f := devicetest.NewNG()
+		app, _, _ := testApp(t, c.input)
+		app.Interactive = c.interactive
+		app.ReadPassword = passwords(c.typed...)
+		err := run(app, "device", "login", "--ip", f.Host())
+		if err == nil || !strings.Contains(err.Error(), c.want) || f.User != "" {
+			t.Errorf("%+v: err=%v user=%q", c, err, f.User)
+		}
+		f.Close()
+	}
+}
+
+func TestDeviceLoginNeedsNG(t *testing.T) {
+	f := devicetest.NewAwtrix()
+	defer f.Close()
+	app, _, _ := testApp(t, "")
+	if err := run(app, "device", "login", "--off", "--ip", f.Host()); err == nil || !strings.Contains(err.Error(), "not awtrixng") {
+		t.Errorf("err = %v", err)
 	}
 }

@@ -74,7 +74,7 @@ func setupCmd(app *App) *cobra.Command {
 			}
 			switch info.Kind {
 			case device.KindNG:
-				n := device.NewNG(info.Host)
+				n := info.NG()
 				if err := n.SetTime(ctx, device.NGTime{TZ: z.POSIX, TZName: z.Name, NTPServer: NTPServer}); err != nil {
 					return err
 				}

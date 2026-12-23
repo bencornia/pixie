@@ -25,7 +25,7 @@ type demoClock interface {
 // newDemoClock returns the client for a clock with AWTRIX NG or AWTRIX 3.
 func newDemoClock(info device.Info) demoClock {
 	if info.Kind == device.KindNG {
-		return device.NewNG(info.Host)
+		return info.NG()
 	}
 	return device.NewAwtrix(info.Host)
 }

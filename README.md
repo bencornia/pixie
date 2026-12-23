@@ -38,6 +38,7 @@ Until then, `pixie` runs `esptool` through `sg dialout`.
 | `pixie demo <gif> --preview` | Shows the GIF in a browser emulator. It does not change the clock.                               |
 | `pixie demo stop`            | Removes the demo and turns the other apps on again.                                              |
 | `pixie device health`        | Reads the clock (firmware, Wi-Fi, battery, memory, time) and fails if its time can be wrong.     |
+| `pixie device login [--off]` | Sets the web login of the clock, or turns it off. AWTRIX NG only.                                |
 | `pixie doctor [--fix]`       | Checks esptool, the `dialout` group, the USB connection, and the clocks on the network.          |
 
 - `flash` and `setup` use AWTRIX NG. Add `--awtrix3` for AWTRIX 3 0.98, or `--stock` for the
@@ -106,7 +107,19 @@ uploads the GIF as an icon and installs a small script, `pixie`, that draws it.
 The script also keeps the list of the apps that were off before the demo, so
 `pixie demo stop` leaves those apps off.
 
-`pixie` does not support the web login of AWTRIX NG. Keep it off (the default).
+### The web login of AWTRIX NG
+
+The login is off by default. `pixie device login` asks for a new user name and a new
+password and turns it on. `pixie device login --off` turns it off. You can also
+change it in the web UI of the clock, under **System → Web server**.
+
+When the login is on, `pixie` asks for the user name and the password. To
+answer without a prompt, for example in a script, set `PIXIE_USER` and
+`PIXIE_PASSWORD`.
+
+The network search and `pixie doctor` send no login, so they show a locked clock
+as `(login)`. `pixie` sends the login only to the clock that you choose. The clock
+has no HTTPS, so the password goes over your network without encryption.
 
 ### Known limits of the stock firmware
 

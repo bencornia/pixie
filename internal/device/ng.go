@@ -45,12 +45,37 @@ type ngApp struct {
 // ngBoard is the board type that AWTRIX NG reports on ESP32 clocks. The TC002 reports tc002.
 const ngBoard = "awtrixng"
 
+// ngChallenge is the WWW-Authenticate header of an AWTRIX NG clock with the web login on.
+const ngChallenge = `Basic realm="AWTRIX NG"`
+
 // ngDisabledPrefix starts the script line that lists the apps that were off before the demo.
 const ngDisabledPrefix = "# pixie-disabled "
 
 // NewNG returns a client for the clock at host (an IP address or host name).
 func NewNG(host string) *NG {
 	return &NG{newAPI(host)}
+}
+
+// NG returns a client for an AWTRIX NG clock, with the login from Unlock.
+func (i Info) NG() *NG {
+	n := NewNG(i.Host)
+	n.Login = i.Login
+	return n
+}
+
+// Unlock reads a locked clock with the login and returns its full Info. The
+// login stays in the Info for later requests.
+func (i Info) Unlock(ctx context.Context, login Login) (Info, error) {
+	i.Login = login
+	st, err := i.NG().State(ctx)
+	if err != nil {
+		return Info{}, err
+	}
+	if st.BoardType != ngBoard {
+		return Info{}, ErrNotClock
+	}
+	i.Version, i.Name, i.Locked = st.Version, st.Hostname, false
+	return i, nil
 }
 
 // State reads /api/v1/device.
@@ -70,6 +95,20 @@ func (n *NG) Time(ctx context.Context) (NGTime, error) {
 // SetTime writes the time zone and the time server. The clock uses them at once.
 func (n *NG) SetTime(ctx context.Context, t NGTime) error {
 	return n.sendJSON(ctx, http.MethodPut, "/api/v1/system", t)
+}
+
+// SetLogin turns the web login on with the given login, or off if login has no
+// user name. The clock applies it at once, so the client uses it from then on.
+func (n *NG) SetLogin(ctx context.Context, login Login) error {
+	change := map[string]any{"authEnabled": false}
+	if login.User != "" {
+		change = map[string]any{"authEnabled": true, "authUser": login.User, "authPass": login.Password}
+	}
+	if err := n.sendJSON(ctx, http.MethodPut, "/api/v1/system", change); err != nil {
+		return err
+	}
+	n.Login = login
+	return nil
 }
 
 // SaveSettings changes the given settings and keeps the others.

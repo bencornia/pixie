@@ -27,6 +27,9 @@ type NG struct {
 	Disabled    []string
 	App         string
 	ScriptError string
+	// User and Password turn on the web login if User is not empty.
+	User     string
+	Password string
 }
 
 // NewNG starts a fake AWTRIX NG clock with default settings and the built-in apps of the TC001.
@@ -63,6 +66,12 @@ func ngError(w http.ResponseWriter, status int, code string) {
 func (f *NG) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	user, password, _ := r.BasicAuth()
+	if f.User != "" && (user != f.User || password != f.Password) {
+		w.Header().Set("WWW-Authenticate", `Basic realm="AWTRIX NG"`)
+		ngError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
 	script, isScript := strings.CutPrefix(r.URL.Path, "/api/v1/apps/script/")
 	body := map[string]any{}
 	if (r.Method == http.MethodPut || r.Method == http.MethodPatch) && !isScript {
@@ -85,8 +94,19 @@ func (f *NG) serve(w http.ResponseWriter, r *http.Request) {
 	case route == "GET /api/v1/system":
 		json.NewEncoder(w).Encode(f.System)
 	case route == "PUT /api/v1/system":
+		if on, ok := body["authEnabled"].(bool); ok {
+			user, _ := body["authUser"].(string)
+			password, _ := body["authPass"].(string)
+			if on && (user == "" || password == "") {
+				ngError(w, http.StatusUnprocessableEntity, "validationFailed")
+				return
+			}
+			f.User, f.Password = user, password
+		}
 		for k, v := range body {
-			f.System[k] = v
+			if k != "authPass" {
+				f.System[k] = v
+			}
 		}
 		json.NewEncoder(w).Encode(f.System)
 	case route == "PATCH /api/v1/settings":

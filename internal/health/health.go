@@ -55,7 +55,7 @@ func Check(ctx context.Context, info device.Info, env Env) ([]doctor.Result, err
 
 // checkNG checks a clock with AWTRIX NG.
 func checkNG(ctx context.Context, info device.Info, env Env) ([]doctor.Result, error) {
-	n := device.NewNG(info.Host)
+	n := info.NG()
 	st, err := n.State(ctx)
 	if err != nil {
 		return nil, err

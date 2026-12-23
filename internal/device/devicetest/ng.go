@@ -123,7 +123,7 @@ func (f *NG) serve(w http.ResponseWriter, r *http.Request) {
 	case route == "GET /api/v1/apps":
 		var list []map[string]any
 		for _, app := range f.Apps {
-			entry := map[string]any{}
+			entry := map[string]any{"present": true}
 			for k, v := range app {
 				entry[k] = v
 			}
@@ -166,13 +166,18 @@ func (f *NG) serve(w http.ResponseWriter, r *http.Request) {
 		f.Scripts[script] = string(source)
 		answer := map[string]any{"ok": true, "name": script, "error": nil}
 		if f.ScriptError != "" {
-			answer["error"] = map[string]string{"message": f.ScriptError}
+			answer["error"] = map[string]any{"message": f.ScriptError, "line": 3}
+			for _, app := range f.Apps {
+				if app["name"] == script {
+					app["error"] = answer["error"]
+				}
+			}
 		}
 		json.NewEncoder(w).Encode(answer)
 	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/api/v1/apps/"):
 		name := strings.TrimPrefix(r.URL.Path, "/api/v1/apps/")
 		delete(f.Scripts, name)
-		f.Apps = slices.DeleteFunc(f.Apps, func(a map[string]any) bool { return a["name"] == name && a["origin"] == "script" })
+		f.Apps = slices.DeleteFunc(f.Apps, func(a map[string]any) bool { return a["name"] == name && a["origin"] != "builtin" })
 		fmt.Fprint(w, `{"ok":true}`)
 	case route == "POST /api/v1/files":
 		mr, err := r.MultipartReader()

@@ -1,6 +1,7 @@
 package device
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -34,12 +35,34 @@ type NGTime struct {
 	NTPServer string `json:"ntpServer"`
 }
 
-// ngApp is one entry of /api/v1/apps.
-type ngApp struct {
-	Name     string `json:"name"`
-	Origin   string `json:"origin"`
-	Enabled  bool   `json:"enabled"`
-	Headless bool   `json:"headless"`
+// NGApp is one entry of /api/v1/apps. Origin is builtin, pushed, script or
+// module. Present is false for a name that only keeps a place in the order.
+type NGApp struct {
+	Name     string       `json:"name"`
+	Origin   string       `json:"origin"`
+	Enabled  bool         `json:"enabled"`
+	Present  bool         `json:"present"`
+	Headless bool         `json:"headless"`
+	Error    *ScriptError `json:"error"`
+}
+
+// ScriptError is the error that a script stopped on. Line and Hook are empty if the clock does not know them.
+type ScriptError struct {
+	Message string `json:"message"`
+	Line    int    `json:"line"`
+	Hook    string `json:"hook"`
+}
+
+// Error returns the message with the line and the function of the script.
+func (e *ScriptError) Error() string {
+	s := e.Message
+	if e.Line > 0 {
+		s = fmt.Sprintf("line %d: %s", e.Line, s)
+	}
+	if e.Hook != "" {
+		s += " (in " + e.Hook + ")"
+	}
+	return s
 }
 
 // ngBoard is the board type that AWTRIX NG reports on ESP32 clocks. The TC002 reports tc002.
@@ -116,11 +139,46 @@ func (n *NG) SaveSettings(ctx context.Context, settings map[string]any) error {
 	return n.sendJSON(ctx, http.MethodPatch, "/api/v1/settings", settings)
 }
 
-// apps reads the list of apps on the clock.
-func (n *NG) apps(ctx context.Context) ([]ngApp, error) {
-	var list []ngApp
+// Apps reads the list of apps on the clock.
+func (n *NG) Apps(ctx context.Context) ([]NGApp, error) {
+	var list []NGApp
 	err := n.getJSON(ctx, "/api/v1/apps", &list)
 	return list, err
+}
+
+// InstallScript installs a Berry script as an app, or replaces it. It returns a
+// *ScriptError if the script is on the clock but does not work.
+func (n *NG) InstallScript(ctx context.Context, name string, source []byte) error {
+	data, err := n.do(ctx, http.MethodPut, "/api/v1/apps/script/"+url.PathEscape(name), "text/plain", bytes.NewReader(source))
+	if err != nil {
+		return err
+	}
+	var installed struct {
+		Error *ScriptError `json:"error"`
+	}
+	if err := json.Unmarshal(data, &installed); err != nil {
+		return fmt.Errorf("install the script %s: %w", name, err)
+	}
+	if installed.Error != nil {
+		return installed.Error
+	}
+	return nil
+}
+
+// UploadIcon writes a GIF or JPEG file to the icon folder. The icon name is the file name without the extension.
+func (n *NG) UploadIcon(ctx context.Context, file string, data []byte) error {
+	return n.uploadTo(ctx, "/api/v1/files?dir=/ICONS", "/ICONS/"+file, data)
+}
+
+// Activate shows an app at once.
+func (n *NG) Activate(ctx context.Context, name string) error {
+	return n.sendJSON(ctx, http.MethodPut, "/api/v1/apps/active", map[string]any{"name": name, "fast": true})
+}
+
+// RemoveApp deletes a script with its saved data, or a pushed app.
+func (n *NG) RemoveApp(ctx context.Context, name string) error {
+	_, err := n.do(ctx, http.MethodDelete, "/api/v1/apps/"+url.PathEscape(name), "", nil)
+	return err
 }
 
 // setDisabled turns off the named apps and turns on every other app.
@@ -131,7 +189,7 @@ func (n *NG) setDisabled(ctx context.Context, names []string) error {
 // disabledBeforeDemo returns the apps that were off before the demo started.
 // The demo script keeps them in a comment, so the list survives a second demo
 // and a power cycle. It reports false if the demo is not on the clock.
-func (n *NG) disabledBeforeDemo(ctx context.Context, name string, list []ngApp) ([]string, bool, error) {
+func (n *NG) disabledBeforeDemo(ctx context.Context, name string, list []NGApp) ([]string, bool, error) {
 	off := []string{}
 	for _, app := range list {
 		if app.Name == name && app.Origin == "script" {
@@ -159,7 +217,7 @@ func (n *NG) disabledBeforeDemo(ctx context.Context, name string, list []ngApp) 
 // off every other app that shows something. AWTRIX NG drops pushed apps at a
 // restart, but it keeps scripts.
 func (n *NG) ShowApp(ctx context.Context, name string, gif []byte) error {
-	list, err := n.apps(ctx)
+	list, err := n.Apps(ctx)
 	if err != nil {
 		return err
 	}
@@ -167,7 +225,7 @@ func (n *NG) ShowApp(ctx context.Context, name string, gif []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := n.uploadTo(ctx, "/api/v1/files?dir=/ICONS", "/ICONS/"+name+".gif", gif); err != nil {
+	if err := n.UploadIcon(ctx, name+".gif", gif); err != nil {
 		return err
 	}
 	saved, err := json.Marshal(before)
@@ -176,20 +234,8 @@ func (n *NG) ShowApp(ctx context.Context, name string, gif []byte) error {
 	}
 	source := fmt.Sprintf("# @name %s\n%s%s\nclass Demo\n  def draw()\n    clear()\n    icon(%q, 0, 0)\n  end\nend\nreturn Demo()\n",
 		name, ngDisabledPrefix, saved, name)
-	data, err := n.do(ctx, http.MethodPut, "/api/v1/apps/script/"+name, "text/plain", strings.NewReader(source))
-	if err != nil {
-		return err
-	}
-	var installed struct {
-		Error *struct {
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	if err := json.Unmarshal(data, &installed); err != nil {
+	if err := n.InstallScript(ctx, name, []byte(source)); err != nil {
 		return fmt.Errorf("install the demo script: %w", err)
-	}
-	if installed.Error != nil {
-		return fmt.Errorf("install the demo script: %s", installed.Error.Message)
 	}
 	off := []string{}
 	for _, app := range list {
@@ -200,13 +246,13 @@ func (n *NG) ShowApp(ctx context.Context, name string, gif []byte) error {
 	if err := n.setDisabled(ctx, off); err != nil {
 		return err
 	}
-	return n.sendJSON(ctx, http.MethodPut, "/api/v1/apps/active", map[string]any{"name": name, "fast": true})
+	return n.Activate(ctx, name)
 }
 
 // StopApp removes the demo script and its GIF, and turns on the apps that were
 // on before the demo. It does nothing to a script or a GIF that is not there.
 func (n *NG) StopApp(ctx context.Context, name string) error {
-	list, err := n.apps(ctx)
+	list, err := n.Apps(ctx)
 	if err != nil {
 		return err
 	}
@@ -218,7 +264,7 @@ func (n *NG) StopApp(ctx context.Context, name string) error {
 		if err := n.setDisabled(ctx, before); err != nil {
 			return err
 		}
-		if _, err := n.do(ctx, http.MethodDelete, "/api/v1/apps/"+name, "", nil); err != nil {
+		if err := n.RemoveApp(ctx, name); err != nil {
 			return err
 		}
 	}

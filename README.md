@@ -37,6 +37,9 @@ Until then, `pixie` runs `esptool` through `sg dialout`.
 | `pixie demo <gif>`           | Makes the GIF the only app on the clock. It stays after a power cycle. Not for stock firmware.   |
 | `pixie demo <gif> --preview` | Shows the GIF in a browser emulator. It does not change the clock.                               |
 | `pixie demo stop`            | Removes the demo and turns the other apps on again.                                              |
+| `pixie app deploy <script>`  | Installs a Berry script as an app, or replaces it. AWTRIX NG only.                               |
+| `pixie app list`             | Lists the apps on the clock with their state and their errors. AWTRIX NG only.                   |
+| `pixie app remove <name>`    | Deletes a script with its saved data, or a pushed app. AWTRIX NG only.                           |
 | `pixie device health`        | Reads the clock (firmware, Wi-Fi, battery, memory, time) and fails if its time can be wrong.     |
 | `pixie device login [--off]` | Sets the web login of the clock, or turns it off. AWTRIX NG only.                                |
 | `pixie doctor [--fix]`       | Checks esptool, the `dialout` group, the USB connection, and the clocks on the network.          |
@@ -49,6 +52,35 @@ Until then, `pixie` runs `esptool` through `sg dialout`.
 - `setup` and `device health` use the time zone of this computer. Use `--tz America/Denver` to change it.
 - `setup` also sets 12-hour time, MM/DD/YY dates, Fahrenheit, and Sunday as the
   first day on AWTRIX NG and AWTRIX 3.
+
+## Apps
+
+An AWTRIX NG app is a script in the [Berry](https://berry-lang.github.io/) language.
+See the [scripting guide](https://blueforcer.github.io/awtrix-ng/guides/scripting/).
+Save this as `hello.ax`:
+
+```berry
+class Hello
+  def draw()
+    clear()
+    text(1, 6, "hi", 0x00FF00)
+  end
+end
+return Hello()
+```
+
+Then install it and show it:
+
+```sh
+pixie app deploy hello.ax --show
+```
+
+- The app name is the file name without the extension. Use `--name` to change it.
+- `--icon sun.gif` uploads an icon for the script. Repeat it for more icons.
+- If the script has an error, `pixie` prints the message and the line. The script
+  stays on the clock. Correct it and deploy it again.
+- `pixie app list` also shows the errors that occur later, while a script runs.
+- `pixie app remove` does not remove the icons.
 
 ## GIFs
 

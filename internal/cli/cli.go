@@ -92,7 +92,7 @@ func NewRoot(app *App) *cobra.Command {
 			"without a prompt, set PIXIE_USER and PIXIE_PASSWORD.",
 		SilenceUsage: true,
 	}
-	root.AddCommand(flashCmd(app), setupCmd(app), demoCmd(app), doctorCmd(app), deviceCmd(app))
+	root.AddCommand(flashCmd(app), setupCmd(app), demoCmd(app), appCmd(app), doctorCmd(app), deviceCmd(app))
 	return root
 }
 

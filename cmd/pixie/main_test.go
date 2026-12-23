@@ -26,7 +26,7 @@ func TestBinaryListsCommands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	for _, c := range []string{"flash", "setup", "demo", "doctor", "device"} {
+	for _, c := range []string{"flash", "setup", "demo", "app", "doctor", "device"} {
 		if !strings.Contains(string(out), c) {
 			t.Errorf("help has no %s command:\n%s", c, out)
 		}

@@ -171,6 +171,11 @@ func (n *NG) Activate(ctx context.Context, name string) error {
 	return n.sendJSON(ctx, http.MethodPut, "/api/v1/apps/active", map[string]any{"name": name, "fast": true})
 }
 
+// SetEnabled turns an app on or off and leaves the other apps as they are. The clock keeps it after a restart.
+func (n *NG) SetEnabled(ctx context.Context, name string, on bool) error {
+	return n.sendJSON(ctx, http.MethodPut, "/api/v1/apps/"+url.PathEscape(name)+"/enabled", on)
+}
+
 // RemoveApp deletes a script with its saved data, or a pushed app.
 func (n *NG) RemoveApp(ctx context.Context, name string) error {
 	_, err := n.do(ctx, http.MethodDelete, "/api/v1/apps/"+url.PathEscape(name), "", nil)

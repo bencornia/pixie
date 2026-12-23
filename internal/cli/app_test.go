@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -108,7 +109,7 @@ func TestAppRemoveDeletesOnlyInstalledApps(t *testing.T) {
 	if err := run(app, "app", "deploy", writeFile(t, "weather.ax", "x"), "--ip", f.Host()); err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string]string{"Time": "built-in app", "nope": "no app nope"} {
+	for name, want := range map[string]string{"Time": "pixie app disable Time", "nope": "no app nope"} {
 		if err := run(app, "app", "remove", name, "--ip", f.Host()); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: err = %v", name, err)
 		}
@@ -124,11 +125,43 @@ func TestAppRemoveDeletesOnlyInstalledApps(t *testing.T) {
 func TestAppCommandsNeedNG(t *testing.T) {
 	f := devicetest.NewStock()
 	defer f.Close()
-	for _, args := range [][]string{{"deploy", writeFile(t, "weather.ax", "x")}, {"list"}, {"remove", "weather"}} {
+	for _, args := range [][]string{{"deploy", writeFile(t, "weather.ax", "x")}, {"list"}, {"disable", "Time"}, {"remove", "weather"}} {
 		app, _, _ := testApp(t, "")
 		err := run(app, append(append([]string{"app"}, args...), "--ip", f.Host())...)
 		if err == nil || !strings.Contains(err.Error(), "runs stock firmware, not awtrixng") || len(f.Posts) != 0 {
 			t.Errorf("%v: err=%v posts=%d", args, err, len(f.Posts))
+		}
+	}
+}
+
+func TestAppDisableAndEnableChangeOnlyNamedApps(t *testing.T) {
+	f := devicetest.NewNG()
+	defer f.Close()
+	f.Disabled = []string{"Date"}
+	app, out, _ := testApp(t, "")
+	if err := run(app, "app", "disable", "Battery", "Humidity", "--ip", f.Host()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.Disabled, []string{"Date", "Battery", "Humidity"}) || !strings.Contains(out.String(), "Battery is off.") {
+		t.Errorf("disabled=%v output:\n%s", f.Disabled, out)
+	}
+	if err := run(app, "app", "enable", "Battery", "--ip", f.Host()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.Disabled, []string{"Date", "Humidity"}) || !strings.Contains(out.String(), "Battery is on.") {
+		t.Errorf("disabled=%v output:\n%s", f.Disabled, out)
+	}
+}
+
+func TestAppDisableChecksAllNamesFirst(t *testing.T) {
+	f := devicetest.NewNG()
+	defer f.Close()
+	f.Apps = append(f.Apps, map[string]any{"name": "lib", "origin": "module"})
+	for name, want := range map[string]string{"battery": "no app battery", "lib": "is a module"} {
+		app, _, _ := testApp(t, "")
+		err := run(app, "app", "disable", "Time", name, "--ip", f.Host())
+		if err == nil || !strings.Contains(err.Error(), want) || len(f.Disabled) != 0 {
+			t.Errorf("%s: err=%v disabled=%v", name, err, f.Disabled)
 		}
 	}
 }

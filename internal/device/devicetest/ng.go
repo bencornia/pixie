@@ -72,13 +72,18 @@ func (f *NG) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	script, isScript := strings.CutPrefix(r.URL.Path, "/api/v1/apps/script/")
-	body := map[string]any{}
+	target, isSwitch := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/api/v1/apps/"), "/enabled")
+	body, on := map[string]any{}, false
 	if (r.Method == http.MethodPut || r.Method == http.MethodPatch) && !isScript {
 		if r.Header.Get("Content-Type") != "application/json" {
 			ngError(w, http.StatusUnsupportedMediaType, "unsupportedMediaType")
 			return
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		var into any = &body
+		if isSwitch {
+			into = &on
+		}
+		if err := json.NewDecoder(r.Body).Decode(into); err != nil {
 			ngError(w, http.StatusBadRequest, "invalidJson")
 			return
 		}
@@ -132,6 +137,12 @@ func (f *NG) serve(w http.ResponseWriter, r *http.Request) {
 			list = append(list, entry)
 		}
 		json.NewEncoder(w).Encode(list)
+	case isSwitch && r.Method == http.MethodPut:
+		f.Disabled = slices.DeleteFunc(f.Disabled, func(n string) bool { return n == target })
+		if !on {
+			f.Disabled = append(f.Disabled, target)
+		}
+		fmt.Fprint(w, `{"ok":true}`)
 	case route == "PUT /api/v1/apps/active":
 		if !slices.ContainsFunc(f.Apps, func(a map[string]any) bool { return a["name"] == body["name"] }) {
 			ngError(w, http.StatusNotFound, "notFound")

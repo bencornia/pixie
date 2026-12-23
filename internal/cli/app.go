@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -21,9 +22,9 @@ var appNameRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
 func appCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "app",
-		Short: "Deploy, list, and remove apps on the clock (AWTRIX NG only)",
+		Short: "Deploy, list, turn on or off, and remove apps on the clock (AWTRIX NG only)",
 	}
-	cmd.AddCommand(appDeployCmd(app), appListCmd(app), appRemoveCmd(app))
+	cmd.AddCommand(appDeployCmd(app), appListCmd(app), appSwitchCmd(app, true), appSwitchCmd(app, false), appRemoveCmd(app))
 	return cmd
 }
 
@@ -141,6 +142,54 @@ func appListCmd(app *App) *cobra.Command {
 	return cmd
 }
 
+// appSwitchCmd returns the app enable command, or the app disable command if on is false.
+func appSwitchCmd(app *App, on bool) *cobra.Command {
+	verb, done, long := "disable", "off",
+		"app disable turns apps off, also after a power cycle. It works for built-in\n"+
+			"apps too. A script that is off does not run at all, also not in the background."
+	if on {
+		verb, done, long = "enable", "on", "app enable turns apps on again. Each app returns to its place in the rotation."
+	}
+	var host string
+	cmd := &cobra.Command{
+		Use:     verb + " <name>...",
+		Short:   "Turn apps " + done,
+		Long:    long,
+		Example: "  pixie app " + verb + " Battery Humidity",
+		Args:    cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx := cmd.Context()
+			info, err := app.chooseClock(ctx, host, device.KindNG)
+			if err != nil {
+				return err
+			}
+			n := info.NG()
+			list, err := n.Apps(ctx)
+			if err != nil {
+				return err
+			}
+			for _, name := range args {
+				i := slices.IndexFunc(list, func(a device.NGApp) bool { return a.Name == name })
+				if i < 0 {
+					return fmt.Errorf("no app %s on the clock at %s; run: pixie app list", name, info.Host)
+				}
+				if list[i].Origin == "module" {
+					return fmt.Errorf("%s is a module for other scripts; the clock cannot turn it on or off", name)
+				}
+			}
+			for _, name := range args {
+				if err := n.SetEnabled(ctx, name, on); err != nil {
+					return err
+				}
+				app.printf("%s is %s.\n", name, done)
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&host, "ip", "", "address of the clock (default: search the local network)")
+	return cmd
+}
+
 // appRemoveCmd returns the app remove command, which deletes a script or a pushed app.
 func appRemoveCmd(app *App) *cobra.Command {
 	var host string
@@ -148,7 +197,7 @@ func appRemoveCmd(app *App) *cobra.Command {
 		Use:   "remove <name>",
 		Short: "Delete an app and its saved data from the clock",
 		Long: "app remove deletes a script with its saved data, or a pushed app. It does not\n" +
-			"ask first. The icons stay on the clock. It cannot remove a built-in app.",
+			"ask first. The icons stay on the clock. It cannot remove a built-in app; use pixie app disable.",
 		Example: "  pixie app remove weather",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -168,7 +217,7 @@ func appRemoveCmd(app *App) *cobra.Command {
 					continue
 				}
 				if a.Origin == "builtin" {
-					return fmt.Errorf("%s is a built-in app; the clock cannot remove it", name)
+					return fmt.Errorf("%s is a built-in app; to turn it off, run: pixie app disable %s", name, name)
 				}
 				if err := n.RemoveApp(ctx, name); err != nil {
 					return err

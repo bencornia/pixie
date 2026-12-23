@@ -36,6 +36,8 @@ Until then, `pixie` runs `esptool` through `sg dialout`.
 | `pixie setup`                | Walks you through Wi-Fi setup, then sets the time zone and the display format.                   |
 | `pixie app deploy <script>`  | Installs a Berry script as an app, or replaces it. AWTRIX NG only.                               |
 | `pixie app list`             | Lists the apps on the clock with their state and their errors. AWTRIX NG only.                   |
+| `pixie app disable <name>...` | Turns apps off, also after a power cycle. Works for built-in apps. AWTRIX NG only.              |
+| `pixie app enable <name>...` | Turns apps on again. AWTRIX NG only.                                                             |
 | `pixie app remove <name>`    | Deletes a script with its saved data, or a pushed app. AWTRIX NG only.                           |
 | `pixie device health`        | Reads the clock (firmware, Wi-Fi, battery, memory, time) and fails if its time can be wrong.     |
 | `pixie device login [--off]` | Sets the web login of the clock, or turns it off. AWTRIX NG only.                                |
@@ -77,7 +79,8 @@ pixie app deploy hello.ax --show
 - If the script has an error, `pixie` prints the message and the line. The script
   stays on the clock. Correct it and deploy it again.
 - `pixie app list` also shows the errors that occur later, while a script runs.
-- `pixie app remove` does not remove the icons.
+- `pixie app remove` does not remove the icons, and it cannot remove a built-in app. Use
+  `pixie app disable Battery` to turn a built-in app off. App names are case-sensitive.
 
 ## Flashing
 

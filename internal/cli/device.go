@@ -29,7 +29,7 @@ func deviceCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			info, err := app.chooseClock(ctx, host, "")
+			info, err := app.chooseClock(ctx, host)
 			if err != nil {
 				return err
 			}

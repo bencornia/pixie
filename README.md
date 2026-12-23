@@ -1,8 +1,9 @@
 # pixie
 
 `pixie` sets up and programs the **Ulanzi TC001** pixel clock (32×8 LEDs, ESP32).
-It flashes firmware over USB, walks you through Wi-Fi and time setup, and shows
-scrolling GIF scenes on the clock.
+It flashes [AWTRIX NG](https://github.com/Blueforcer/awtrix-ng) over USB (or
+AWTRIX 3, or the stock firmware), walks you through Wi-Fi and time setup, and
+shows scrolling GIF scenes on the clock.
 
 ## Install
 
@@ -31,19 +32,22 @@ Until then, `pixie` runs `esptool` through `sg dialout`.
 
 | Command                      | What it does                                                                                     |
 | ---------------------------- | ------------------------------------------------------------------------------------------------ |
-| `pixie flash [--awtrix3]`    | Writes the stock firmware 1.7.6 (or AWTRIX 3 0.98) over USB and clears the Wi-Fi settings.       |
-| `pixie setup [--awtrix3]`    | Walks you through Wi-Fi setup, then sets the time zone and the display format.                   |
-| `pixie demo <gif>`           | AWTRIX 3 only. Makes the GIF the only app on the clock. It stays after a power cycle.            |
+| `pixie flash`                | Writes AWTRIX NG 1.3.0 over USB and clears the Wi-Fi settings.                                   |
+| `pixie setup`                | Walks you through Wi-Fi setup, then sets the time zone and the display format.                   |
+| `pixie demo <gif>`           | Makes the GIF the only app on the clock. It stays after a power cycle. Not for stock firmware.   |
 | `pixie demo <gif> --preview` | Shows the GIF in a browser emulator. It does not change the clock.                               |
-| `pixie demo stop`            | Removes the demo and turns the built-in apps on again.                                           |
+| `pixie demo stop`            | Removes the demo and turns the other apps on again.                                              |
 | `pixie device health`        | Reads the clock (firmware, Wi-Fi, battery, memory, time) and fails if its time can be wrong.     |
 | `pixie doctor [--fix]`       | Checks esptool, the `dialout` group, the USB connection, and the clocks on the network.          |
 
+- `flash` and `setup` use AWTRIX NG. Add `--awtrix3` for AWTRIX 3 0.98, or `--stock` for the
+  stock firmware 1.7.6. Use the same flag for both commands.
 - `flash` finds the USB port. Use `--port` to choose one.
 - The commands that talk to the clock search the local network. Use `--ip` to skip the search.
 - If more than one clock answers, `pixie` asks which one to use.
 - `setup` and `device health` use the time zone of this computer. Use `--tz America/Denver` to change it.
-- `setup --awtrix3` also sets 12-hour time, MM/DD/YY dates, Fahrenheit, and Sunday as the first day.
+- `setup` also sets 12-hour time, MM/DD/YY dates, Fahrenheit, and Sunday as the
+  first day on AWTRIX NG and AWTRIX 3.
 
 ## GIFs
 
@@ -79,11 +83,14 @@ fails, run `pixie flash` again.
 The buzzer sounds while the clock is in flash mode, and while it has no firmware.
 Software cannot stop it: no program controls the buzzer pin then.
 
-The stock image is 4 MB, so `pixie flash` takes about 7 minutes. AWTRIX 3 takes
-about 2 minutes.
+The stock image is 4 MB, so `pixie flash --stock` takes about 7 minutes. AWTRIX 3
+(1.3 MB) takes about 2 minutes. AWTRIX NG (1.6 MB) takes a little longer than AWTRIX 3.
 
 ## Firmware
 
+- `firmware/awtrixng/` holds the USB image for 4 MB boards from the
+  [AWTRIX NG 1.3.0 release](https://github.com/Blueforcer/awtrix-ng/releases/tag/v1.3.0),
+  and its license files.
 - `backup/tc001-stock-1.7.6.bin` is a full-flash backup of the stock firmware
   with the Wi-Fi settings erased. See `backup/tc001-stock-1.7.6.txt`.
 - `firmware/awtrix3/` holds the AWTRIX 3 0.98 release image and the boot files
@@ -92,18 +99,35 @@ about 2 minutes.
   source at tag 0.98, as a git submodule. `third_party/go.mod` keeps its Go helper
   scripts out of the `pixie` module.
 
+### The demo on AWTRIX NG
+
+AWTRIX NG drops pushed apps at a restart, but it keeps scripts. So `pixie demo`
+uploads the GIF as an icon and installs a small script, `pixie`, that draws it.
+The script also keeps the list of the apps that were off before the demo, so
+`pixie demo stop` leaves those apps off.
+
+`pixie` does not support the web login of AWTRIX NG. Keep it off (the default).
+
 ### Known limits of the stock firmware
 
 - It gets the time from `worldtimeapi.org`. When that service is down, the clock
   shows the wrong time.
-- It uses a fixed UTC offset. Run `pixie setup` again when daylight saving time
+- It uses a fixed UTC offset. Run `pixie setup --stock` again when daylight saving time
   starts or ends.
-- It cannot show custom text. Use AWTRIX 3 for `pixie demo`.
+- It cannot show custom text. Use AWTRIX NG or AWTRIX 3 for `pixie demo`.
 
 ## Licenses
 
 - **pixie:** the `pixie` source code is licensed under the [MIT License](LICENSE).
   The MIT License does not cover the firmware below.
+- **AWTRIX NG:** the image in `firmware/awtrixng/` is
+  [AWTRIX NG](https://github.com/Blueforcer/awtrix-ng). It is licensed under the
+  [PolyForm Noncommercial License 1.0.0](firmware/awtrixng/LICENSE.md).
+  `pixie` ships the 1.3.0 release image without changes. Do not use it for
+  commercial purposes. The licenses of its parts are in
+  [THIRD-PARTY-NOTICES.md](firmware/awtrixng/THIRD-PARTY-NOTICES.md).
+  AWTRIX NG does not endorse `pixie`.
+  Required Notice: Copyright © Stephan Mühl (Blueforcer) https://github.com/Blueforcer/awtrix-ng
 - **AWTRIX 3:** the images in `firmware/awtrix3/` and the source in
   `third_party/awtrix3` are [AWTRIX 3](https://github.com/Blueforcer/awtrix3)
   by Stephan Mühl (Blueforcer). They are licensed under

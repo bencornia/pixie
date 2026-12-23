@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,8 +13,22 @@ import (
 	"github.com/bencornia/pixie/internal/scene"
 )
 
-// AppName is the AWTRIX 3 custom app that shows the demo GIF.
+// AppName is the app that shows the demo GIF: a script on AWTRIX NG, a custom app on AWTRIX 3.
 const AppName = "pixie"
+
+// demoClock is a clock that can show a GIF as its only app.
+type demoClock interface {
+	ShowApp(ctx context.Context, name string, gif []byte) error
+	StopApp(ctx context.Context, name string) error
+}
+
+// newDemoClock returns the client for a clock with AWTRIX NG or AWTRIX 3.
+func newDemoClock(info device.Info) demoClock {
+	if info.Kind == device.KindNG {
+		return device.NewNG(info.Host)
+	}
+	return device.NewAwtrix(info.Host)
+}
 
 // demoCmd returns the demo command, which shows a GIF on the clock or in the browser emulator.
 func demoCmd(app *App) *cobra.Command {
@@ -25,7 +40,7 @@ func demoCmd(app *App) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "demo <gif>",
-		Short: "Show a GIF on the clock (AWTRIX 3 only), or in the browser emulator",
+		Short: "Show a GIF on the clock (AWTRIX NG or AWTRIX 3), or in the browser emulator",
 		Long: "demo makes the GIF the only app on the clock, with no app rotation.\n\n" +
 			"--name puts a person's name in the text. GIFs that pixie made keep their\n" +
 			"scene, so pixie renders them again with the name. Other GIFs get a\n" +
@@ -66,15 +81,15 @@ func demoCmd(app *App) *cobra.Command {
 					}
 				})
 			}
-			info, err := app.chooseClock(ctx, host, "")
+			info, err := app.chooseClock(ctx, host)
 			if err != nil {
 				return err
 			}
-			if info.Kind != device.KindAwtrix {
-				return fmt.Errorf("demo needs AWTRIX 3, but the clock at %s runs %s firmware; run: pixie flash --awtrix3", info.Host, info.Kind)
+			if info.Kind == device.KindStock {
+				return fmt.Errorf("demo needs AWTRIX NG or AWTRIX 3, but the clock at %s runs %s firmware; run: pixie flash", info.Host, info.Kind)
 			}
-			app.printf("Uploading %d bytes to %s and restarting the clock...\n", len(data), info.Host)
-			if err := device.NewAwtrix(info.Host).ShowApp(ctx, AppName, data); err != nil {
+			app.printf("Uploading %d bytes to %s...\n", len(data), info.Host)
+			if err := newDemoClock(info).ShowApp(ctx, AppName, data); err != nil {
 				return err
 			}
 			app.printf("The clock shows %s now, with no app rotation.\n", filepath.Base(args[0]))
@@ -94,19 +109,19 @@ func demoStopCmd(app *App) *cobra.Command {
 	var host string
 	cmd := &cobra.Command{
 		Use:     "stop",
-		Short:   "Remove the demo from the clock and turn the built-in apps and app rotation on again",
+		Short:   "Remove the demo from the clock and turn the other apps and app rotation on again",
 		Example: "  pixie demo stop\n  pixie demo stop --ip 192.168.0.103",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()
-			info, err := app.chooseClock(ctx, host, device.KindAwtrix)
+			info, err := app.chooseClock(ctx, host, device.KindNG, device.KindAwtrix)
 			if err != nil {
 				return err
 			}
-			if err := device.NewAwtrix(info.Host).StopApp(ctx, AppName); err != nil {
+			if err := newDemoClock(info).StopApp(ctx, AppName); err != nil {
 				return err
 			}
-			app.printf("Removed the demo from the clock at %s. The built-in apps are on, and the clock rotates its apps again.\n", info.Host)
+			app.printf("Removed the demo from the clock at %s. The other apps are on, and the clock rotates its apps again.\n", info.Host)
 			return nil
 		},
 	}

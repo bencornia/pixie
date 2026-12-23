@@ -57,6 +57,39 @@ func TestAwtrixWrongZoneAndNoServerFail(t *testing.T) {
 	}
 }
 
+func TestNGHealthy(t *testing.T) {
+	f := devicetest.NewNG()
+	defer f.Close()
+	f.System["tz"], f.System["ntpServer"] = "MST7MDT,M3.2.0,M11.1.0", "pool.ntp.org"
+	info := device.Info{Host: f.Host(), Kind: device.KindNG}
+	res := must(Check(context.Background(), info, env(nil)))
+	for _, r := range res {
+		if r.Status != doctor.OK {
+			t.Errorf("%s: %+v", r.Name, r)
+		}
+	}
+	m := byName(res)
+	if m["firmware"].Detail != "AWTRIX NG 1.3.0, awtrixng-a1b2c3 at "+f.Host() || m["battery"].Detail != "92%" ||
+		m["wifi signal"].Detail != "-55 dBm, good" || m["uptime"].Detail != "1h2m5s" || m["free memory"].Detail != "117 KB" ||
+		m["time server"].Detail != "pool.ntp.org" || m["app"].Detail != "Time" {
+		t.Errorf("results = %+v", res)
+	}
+	delete(f.State, "batteryPercent")
+	if _, ok := byName(must(Check(context.Background(), info, env(nil))))["battery"]; ok {
+		t.Error("battery result for a clock without a battery")
+	}
+}
+
+func TestNGWrongZoneAndNoServerFail(t *testing.T) {
+	f := devicetest.NewNG()
+	defer f.Close()
+	f.System["ntpServer"] = ""
+	m := byName(must(Check(context.Background(), device.Info{Host: f.Host(), Kind: device.KindNG}, env(nil))))
+	if m["time zone"].Status != doctor.Fail || !strings.HasSuffix(m["time zone"].Detail, "run pixie setup") || m["time server"].Status != doctor.Fail {
+		t.Errorf("zone=%+v server=%+v", m["time zone"], m["time server"])
+	}
+}
+
 func TestStockHealthyAndTimeServiceDown(t *testing.T) {
 	f := devicetest.NewStock()
 	defer f.Close()
@@ -82,7 +115,7 @@ func TestStockWrongOffsetFails(t *testing.T) {
 	defer f.Close()
 	f.Values.Set("timezone", "7")
 	m := byName(must(Check(context.Background(), device.Info{Host: f.Host(), Kind: device.KindStock}, env(nil))))
-	if m["time zone"].Status != doctor.Fail || !strings.Contains(m["time zone"].Detail, "run pixie setup") {
+	if m["time zone"].Status != doctor.Fail || !strings.Contains(m["time zone"].Detail, "run pixie setup --stock") {
 		t.Errorf("time zone = %+v", m["time zone"])
 	}
 }

@@ -17,6 +17,7 @@ type Kind string
 const (
 	KindStock  Kind = "stock"
 	KindAwtrix Kind = "awtrix3"
+	KindNG     Kind = "awtrixng"
 )
 
 // Info describes a clock found on the network.
@@ -32,6 +33,11 @@ var ErrNotClock = errors.New("not a TC001 clock")
 
 // Identify asks host which firmware it runs.
 func Identify(ctx context.Context, host string) (Info, error) {
+	n := NewNG(host)
+	n.HTTP.Timeout = 3 * time.Second
+	if st, err := n.State(ctx); err == nil && st.BoardType == ngBoard {
+		return Info{Host: host, Kind: KindNG, Version: st.Version, Name: st.Hostname}, nil
+	}
 	a := NewAwtrix(host)
 	a.HTTP.Timeout = 3 * time.Second
 	if st, err := a.Stats(ctx); err == nil && st.Version != "" {

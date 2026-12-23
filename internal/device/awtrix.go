@@ -1,14 +1,11 @@
 // Package device talks to a TC001 clock over the local network, with the
-// stock Ulanzi firmware or with AWTRIX 3.
+// stock Ulanzi firmware, AWTRIX 3 or AWTRIX NG.
 package device
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strings"
@@ -17,8 +14,7 @@ import (
 
 // Awtrix is a client for the AWTRIX 3 HTTP API of one clock.
 type Awtrix struct {
-	Base string
-	HTTP *http.Client
+	api
 }
 
 // Stats is the part of /api/stats that pixie uses.
@@ -35,90 +31,31 @@ type Stats struct {
 
 // NewAwtrix returns a client for the clock at host (an IP address or host name).
 func NewAwtrix(host string) *Awtrix {
-	return &Awtrix{Base: "http://" + host, HTTP: &http.Client{Timeout: 10 * time.Second}}
-}
-
-// do sends a request and returns the response body, or an error for a non-2xx status.
-func (a *Awtrix) do(ctx context.Context, method, path, contentType string, body io.Reader) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, method, a.Base+path, body)
-	if err != nil {
-		return nil, err
-	}
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
-	}
-	resp, err := a.HTTP.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode/100 != 2 {
-		return nil, fmt.Errorf("%s %s: %s: %s", method, path, resp.Status, bytes.TrimSpace(data))
-	}
-	return data, nil
+	return &Awtrix{newAPI(host)}
 }
 
 // PostJSON sends v as JSON to an API path such as /api/settings.
 func (a *Awtrix) PostJSON(ctx context.Context, path string, v any) error {
-	body, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	_, err = a.do(ctx, http.MethodPost, path, "application/json", bytes.NewReader(body))
-	return err
+	return a.sendJSON(ctx, http.MethodPost, path, v)
 }
 
 // Stats reads /api/stats.
 func (a *Awtrix) Stats(ctx context.Context) (Stats, error) {
-	data, err := a.do(ctx, http.MethodGet, "/api/stats", "", nil)
-	if err != nil {
-		return Stats{}, err
-	}
 	var s Stats
-	if err := json.Unmarshal(data, &s); err != nil {
-		return Stats{}, fmt.Errorf("read /api/stats: %w", err)
-	}
-	return s, nil
+	err := a.getJSON(ctx, "/api/stats", &s)
+	return s, err
 }
 
 // Settings reads /api/settings.
 func (a *Awtrix) Settings(ctx context.Context) (map[string]any, error) {
-	data, err := a.do(ctx, http.MethodGet, "/api/settings", "", nil)
-	if err != nil {
-		return nil, err
-	}
 	var s map[string]any
-	if err := json.Unmarshal(data, &s); err != nil {
-		return nil, fmt.Errorf("read /api/settings: %w", err)
-	}
-	return s, nil
-}
-
-// ReadFile downloads a file from the clock file system, for example /DoNotTouch.json.
-func (a *Awtrix) ReadFile(ctx context.Context, fsPath string) ([]byte, error) {
-	return a.do(ctx, http.MethodGet, fsPath, "", nil)
+	err := a.getJSON(ctx, "/api/settings", &s)
+	return s, err
 }
 
 // Upload writes data to fsPath on the clock file system through the /edit endpoint.
 func (a *Awtrix) Upload(ctx context.Context, fsPath string, data []byte) error {
-	var body bytes.Buffer
-	mw := multipart.NewWriter(&body)
-	fw, err := mw.CreateFormFile("file", fsPath)
-	if err != nil {
-		return err
-	}
-	if _, err := fw.Write(data); err != nil {
-		return err
-	}
-	if err := mw.Close(); err != nil {
-		return err
-	}
-	_, err = a.do(ctx, http.MethodPost, "/edit", mw.FormDataContentType(), &body)
-	return err
+	return a.uploadTo(ctx, "/edit", fsPath, data)
 }
 
 // SetTime writes the POSIX time zone and NTP server to /DoNotTouch.json and

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,6 +41,7 @@ type App struct {
 	FindTimeout time.Duration
 	FlashPause  time.Duration
 	TimeAPI     func(context.Context) error
+	NGParts     func() []flash.Part
 	StockParts  func() []flash.Part
 	AwtrixParts func() []flash.Part
 }
@@ -64,6 +66,7 @@ func SystemApp() *App {
 		FindTimeout: 5 * time.Minute,
 		FlashPause:  2 * time.Second,
 		TimeAPI:     health.CheckTimeAPI,
+		NGParts:     pixie.NGParts,
 		StockParts:  pixie.StockParts,
 		AwtrixParts: pixie.AwtrixParts,
 	}
@@ -112,17 +115,22 @@ func describe(c device.Info) string {
 	if name == "" {
 		name = "-"
 	}
-	return fmt.Sprintf("%-15s  %-7s %-8s %s", c.Host, c.Kind, c.Version, name)
+	return fmt.Sprintf("%-15s  %-8s %-8s %s", c.Host, c.Kind, c.Version, name)
 }
 
 // chooseClock returns the clock at host, or searches the network. If it finds
-// more than one clock with the wanted firmware (any firmware if want is
-// empty), it asks which one to use.
-func (a *App) chooseClock(ctx context.Context, host string, want device.Kind) (device.Info, error) {
+// more than one clock with a wanted firmware (any firmware if want is empty),
+// it asks which one to use.
+func (a *App) chooseClock(ctx context.Context, host string, want ...device.Kind) (device.Info, error) {
+	var names []string
+	for _, k := range want {
+		names = append(names, string(k))
+	}
+	wanted := strings.Join(names, " or ")
 	if host != "" {
 		info, err := a.Identify(ctx, host)
-		if err == nil && want != "" && info.Kind != want {
-			err = fmt.Errorf("the clock at %s runs %s firmware, not %s", info.Host, info.Kind, want)
+		if err == nil && len(want) > 0 && !slices.Contains(want, info.Kind) {
+			err = fmt.Errorf("the clock at %s runs %s firmware, not %s", info.Host, info.Kind, wanted)
 		}
 		return info, err
 	}
@@ -132,13 +140,13 @@ func (a *App) chooseClock(ctx context.Context, host string, want device.Kind) (d
 	}
 	var found []device.Info
 	for _, c := range all {
-		if want == "" || c.Kind == want {
+		if len(want) == 0 || slices.Contains(want, c.Kind) {
 			found = append(found, c)
 		}
 	}
 	switch {
 	case len(found) == 0 && len(all) > 0:
-		return device.Info{}, fmt.Errorf("no clock with %s firmware found; found: %s", want, all[0].Host)
+		return device.Info{}, fmt.Errorf("no clock with %s firmware found; found: %s", wanted, all[0].Host)
 	case len(found) == 0:
 		return device.Info{}, errors.New("no clock found on the local network; give its address with --ip")
 	case len(found) == 1:
@@ -162,6 +170,23 @@ func (a *App) chooseClock(ctx context.Context, host string, want device.Kind) (d
 			return found[n-1], nil
 		}
 		a.printf("Type a number from 1 to %d.\n", len(found))
+	}
+}
+
+// firmwareFlags adds --awtrix3 and --stock to a command and returns a function
+// that reads the chosen firmware. The default is AWTRIX NG.
+func firmwareFlags(cmd *cobra.Command, verb string) func() device.Kind {
+	awtrix := cmd.Flags().Bool("awtrix3", false, verb+" AWTRIX 3 instead of AWTRIX NG")
+	stock := cmd.Flags().Bool("stock", false, verb+" the stock Ulanzi firmware instead of AWTRIX NG")
+	cmd.MarkFlagsMutuallyExclusive("awtrix3", "stock")
+	return func() device.Kind {
+		switch {
+		case *awtrix:
+			return device.KindAwtrix
+		case *stock:
+			return device.KindStock
+		}
+		return device.KindNG
 	}
 }
 

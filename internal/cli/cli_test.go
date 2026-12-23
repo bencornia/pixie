@@ -69,6 +69,7 @@ func testApp(t *testing.T, input string) (*App, *bytes.Buffer, *recRunner) {
 		OpenBrowser: func(string) error { return nil },
 		Now:         func() time.Time { return time.Date(2026, 12, 7, 19, 0, 0, 0, time.UTC) },
 		FindTimeout: 2 * time.Second,
+		NGParts:     func() []flash.Part { return []flash.Part{{Offset: 0, Name: "ng.bin", Data: []byte("n")}} },
 		StockParts:  func() []flash.Part { return []flash.Part{{Offset: 0, Name: "stock.bin", Data: []byte("s")}} },
 		AwtrixParts: func() []flash.Part {
 			return []flash.Part{{Offset: 0x1000, Name: "b.bin", Data: []byte("b")}, {Offset: 0x10000, Name: "a.bin", Data: []byte("a")}}
@@ -84,16 +85,37 @@ func run(app *App, args ...string) error {
 	return root.ExecuteContext(context.Background())
 }
 
-func TestFlashStockWritesFullImage(t *testing.T) {
-	app, out, r := testApp(t, "yes\n")
-	if err := run(app, "flash"); err != nil {
-		t.Fatal(err)
+func TestFlashWritesNGByDefaultAndStockWithFlag(t *testing.T) {
+	cases := []struct {
+		args             []string
+		file, name, next string
+	}{
+		{[]string{"flash"}, "/ng.bin", "AWTRIX NG 1.3.0", "Next step: pixie setup\n"},
+		{[]string{"flash", "--stock"}, "/stock.bin", "stock Ulanzi 1.7.6", "Next step: pixie setup --stock\n"},
 	}
-	if len(r.calls) != 1 || !strings.HasPrefix(r.calls[0], "esptool --port /dev/ttyUSB0 --baud 115200 --no-stub write-flash 0x0 ") {
-		t.Errorf("calls = %v", r.calls)
+	for _, c := range cases {
+		app, out, r := testApp(t, "yes\n")
+		if err := run(app, c.args...); err != nil {
+			t.Fatal(err)
+		}
+		if len(r.calls) != 1 || !strings.HasPrefix(r.calls[0], "esptool --port /dev/ttyUSB0 --baud 115200 --no-stub write-flash 0x0 ") ||
+			!strings.HasSuffix(r.calls[0], c.file) {
+			t.Errorf("%v: calls = %v", c.args, r.calls)
+		}
+		o := out.String()
+		if !strings.Contains(o, "WARNING: This replaces the firmware") || !strings.Contains(o, c.name) || !strings.Contains(o, c.next) {
+			t.Errorf("%v: output:\n%s", c.args, o)
+		}
 	}
-	if !strings.Contains(out.String(), "WARNING: This replaces the firmware") || !strings.Contains(out.String(), "Next step: pixie setup\n") {
-		t.Errorf("output:\n%s", out)
+}
+
+func TestFirmwareFlagsExcludeEachOther(t *testing.T) {
+	for _, c := range []string{"flash", "setup"} {
+		app, _, r := testApp(t, "yes\n")
+		err := run(app, c, "--awtrix3", "--stock")
+		if err == nil || !strings.Contains(err.Error(), "awtrix3 stock") || len(r.calls) != 0 {
+			t.Errorf("%s: err=%v calls=%v", c, err, r.calls)
+		}
 	}
 }
 
@@ -193,11 +215,32 @@ func TestSetupAwtrixAppliesPresetWhenRebootResponseIsCut(t *testing.T) {
 	}
 }
 
+func TestSetupSetsTimeAndPresetOnNG(t *testing.T) {
+	f := devicetest.NewNG()
+	defer f.Close()
+	app, out, _ := testApp(t, "\n")
+	if err := run(app, "setup", "--ip", f.Host()); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if f.System["tz"] != "MST7MDT,M3.2.0,M11.1.0" || f.System["tzName"] != "America/Denver" || f.System["ntpServer"] != "pool.ntp.org" {
+		t.Errorf("system = %v", f.System)
+	}
+	s := f.Settings
+	bar, _ := s["weekdayBar"].(map[string]any)
+	if s["timeMode"] != 1.0 || s["time24h"] != false || s["timeLeadingZero"] != false || s["dateOrder"] != "monthDayYear" ||
+		s["dateSeparator"] != "slash" || s["dateYearMode"] != "twoDigit" || s["useCelsius"] != false || bar["startOnMonday"] != false {
+		t.Errorf("settings = %v", s)
+	}
+	if !strings.Contains(out.String(), "awtrixng-XXXXXX") || !strings.Contains(out.String(), "Reboot now") {
+		t.Errorf("output:\n%s", out)
+	}
+}
+
 func TestSetupStockSetsOffsetZoneAndFormats(t *testing.T) {
 	f := devicetest.NewStock()
 	defer f.Close()
 	app, out, _ := testApp(t, "\n")
-	if err := run(app, "setup", "--ip", f.Host()); err != nil {
+	if err := run(app, "setup", "--stock", "--ip", f.Host()); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	v := f.Values
@@ -261,11 +304,30 @@ func TestDemoWithoutNameUploadsGIFUnchanged(t *testing.T) {
 	}
 }
 
+func TestDemoAndStopOnNG(t *testing.T) {
+	f := devicetest.NewNG()
+	defer f.Close()
+	app, _, _ := testApp(t, "")
+	if err := run(app, "demo", writeRobot(t), "--name", "Katie", "--ip", f.Host()); err != nil {
+		t.Fatal(err)
+	}
+	s, ok, err := scene.Saved(f.Files["/ICONS/pixie.gif"])
+	if err != nil || !ok || s.Text() != "Merry Christmas Katie!" || f.App != AppName {
+		t.Errorf("scene=%+v ok=%v err=%v app=%s", s, ok, err, f.App)
+	}
+	if err := run(app, "demo", "stop", "--ip", f.Host()); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Scripts) != 0 || len(f.Files) != 0 || len(f.Disabled) != 0 {
+		t.Errorf("scripts=%v files=%v disabled=%v", f.Scripts, f.Files, f.Disabled)
+	}
+}
+
 func TestDemoNeedsAwtrixAndAGIF(t *testing.T) {
 	f := devicetest.NewStock()
 	defer f.Close()
 	app, _, _ := testApp(t, "")
-	if err := run(app, "demo", writeRobot(t), "--ip", f.Host()); err == nil || !strings.Contains(err.Error(), "flash --awtrix3") {
+	if err := run(app, "demo", writeRobot(t), "--ip", f.Host()); err == nil || !strings.HasSuffix(err.Error(), "run: pixie flash") {
 		t.Errorf("err = %v", err)
 	}
 	if err := run(app, "demo"); err == nil {
@@ -437,7 +499,7 @@ func TestDemoStopRefusesStockClock(t *testing.T) {
 	f := devicetest.NewStock()
 	defer f.Close()
 	app, _, _ := testApp(t, "")
-	if err := run(app, "demo", "stop", "--ip", f.Host()); err == nil || len(f.Posts) != 0 {
+	if err := run(app, "demo", "stop", "--ip", f.Host()); err == nil || !strings.Contains(err.Error(), "not awtrixng or awtrix3") || len(f.Posts) != 0 {
 		t.Errorf("err=%v posts=%d", err, len(f.Posts))
 	}
 }

@@ -92,11 +92,6 @@ func (a api) sendJSON(ctx context.Context, method, path string, v any) error {
 	return err
 }
 
-// ReadFile downloads a file from the clock file system, for example /DoNotTouch.json.
-func (a api) ReadFile(ctx context.Context, fsPath string) ([]byte, error) {
-	return a.do(ctx, http.MethodGet, fsPath, "", nil)
-}
-
 // uploadTo posts data as a multipart file named fsPath to an upload endpoint.
 func (a api) uploadTo(ctx context.Context, endpoint, fsPath string, data []byte) error {
 	var body bytes.Buffer

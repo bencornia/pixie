@@ -2,8 +2,8 @@
 
 `pixie` sets up and programs the **Ulanzi TC001** pixel clock (32×8 LEDs, ESP32).
 It flashes [AWTRIX NG](https://github.com/Blueforcer/awtrix-ng) over USB (or
-AWTRIX 3, or the stock firmware), walks you through Wi-Fi and time setup, and
-manages the apps on the clock.
+the stock firmware), walks you through Wi-Fi and time setup, and manages the
+apps on the clock.
 
 ## Install
 
@@ -19,7 +19,7 @@ pixie doctor --fix
 To build from a clone:
 
 ```sh
-git clone --recursive https://github.com/bencornia/pixie.git
+git clone https://github.com/bencornia/pixie.git
 cd pixie
 go install ./cmd/pixie
 ```
@@ -41,14 +41,14 @@ Until then, `pixie` runs `esptool` through `sg dialout`.
 | `pixie device login [--off]` | Sets the web login of the clock, or turns it off. AWTRIX NG only.                                |
 | `pixie doctor [--fix]`       | Checks esptool, the `dialout` group, the USB connection, and the clocks on the network.          |
 
-- `flash` and `setup` use AWTRIX NG. Add `--awtrix3` for AWTRIX 3 0.98, or `--stock` for the
-  stock firmware 1.7.6. Use the same flag for both commands.
+- `flash` and `setup` use AWTRIX NG. Add `--stock` for the stock firmware 1.7.6. Use the
+  same flag for both commands.
 - `flash` finds the USB port. Use `--port` to choose one.
 - The commands that talk to the clock search the local network. Use `--ip` to skip the search.
 - If more than one clock answers, `pixie` asks which one to use.
 - `setup` and `device health` use the time zone of this computer. Use `--tz America/Denver` to change it.
 - `setup` also sets 12-hour time, MM/DD/YY dates, Fahrenheit, and Sunday as the
-  first day on AWTRIX NG and AWTRIX 3.
+  first day on AWTRIX NG.
 
 ## Apps
 
@@ -98,8 +98,8 @@ fails, run `pixie flash` again.
 The buzzer sounds while the clock is in flash mode, and while it has no firmware.
 Software cannot stop it: no program controls the buzzer pin then.
 
-The stock image is 4 MB, so `pixie flash --stock` takes about 7 minutes. AWTRIX 3
-(1.3 MB) takes about 2 minutes. AWTRIX NG (1.6 MB) takes a little longer than AWTRIX 3.
+The stock image is 4 MB, so `pixie flash --stock` takes about 7 minutes. AWTRIX NG
+is 1.6 MB, so it takes less time.
 
 ## Firmware
 
@@ -108,11 +108,6 @@ The stock image is 4 MB, so `pixie flash --stock` takes about 7 minutes. AWTRIX 
   and its license files.
 - `backup/tc001-stock-1.7.6.bin` is a full-flash backup of the stock firmware
   with the Wi-Fi settings erased. See `backup/tc001-stock-1.7.6.txt`.
-- `firmware/awtrix3/` holds the AWTRIX 3 0.98 release image and the boot files
-  from `third_party/awtrix3/docs/ulanzi_flasher/firmware/`.
-- `third_party/awtrix3` is the [AWTRIX 3](https://github.com/Blueforcer/awtrix3)
-  source at tag 0.98, as a git submodule. `third_party/go.mod` keeps its Go helper
-  scripts out of the `pixie` module.
 
 ### The web login of AWTRIX NG
 
@@ -148,12 +143,6 @@ has no HTTPS, so the password goes over your network without encryption.
   [THIRD-PARTY-NOTICES.md](firmware/awtrixng/THIRD-PARTY-NOTICES.md).
   AWTRIX NG does not endorse `pixie`.
   Required Notice: Copyright © Stephan Mühl (Blueforcer) https://github.com/Blueforcer/awtrix-ng
-- **AWTRIX 3:** the images in `firmware/awtrix3/` and the source in
-  `third_party/awtrix3` are [AWTRIX 3](https://github.com/Blueforcer/awtrix3)
-  by Stephan Mühl (Blueforcer). They are licensed under
-  [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
-  `pixie` ships the 0.98 release images without changes. Do not use them for
-  commercial purposes. AWTRIX 3 does not endorse `pixie`.
 - **Stock firmware:** `backup/tc001-stock-1.7.6.bin` is Ulanzi firmware. Ulanzi
   owns it.
 

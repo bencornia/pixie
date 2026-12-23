@@ -17,7 +17,7 @@ var ZoneDir = "/usr/share/zoneinfo"
 // LocalFile is the zone file of the computer.
 var LocalFile = "/etc/localtime"
 
-// Zone is a time zone with the POSIX rule that AWTRIX NG and AWTRIX 3 need.
+// Zone is a time zone with the POSIX rule that AWTRIX NG needs.
 type Zone struct {
 	Name  string
 	POSIX string

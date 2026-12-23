@@ -46,10 +46,10 @@ func testEnv(t *testing.T, group string, tools map[string]bool) (Env, *fakeRunne
 		Ports:     func() []string { return []string{"/dev/ttyUSB0"} },
 		CanOpen:   func(string) bool { return true },
 		Identify: func(_ context.Context, host string) (device.Info, error) {
-			return device.Info{Host: host, Kind: device.KindAwtrix, Version: "0.98"}, nil
+			return device.Info{Host: host, Kind: device.KindNG, Version: "1.3.0"}, nil
 		},
 		Scan: func(context.Context) ([]device.Info, error) {
-			return []device.Info{{Host: "192.168.0.103", Kind: device.KindAwtrix, Version: "0.98"}}, nil
+			return []device.Info{{Host: "192.168.0.103", Kind: device.KindNG, Version: "1.3.0"}}, nil
 		},
 		Runner: r,
 	}, r
@@ -65,7 +65,7 @@ func TestAllChecksPass(t *testing.T) {
 	if len(r.calls) != 0 {
 		t.Errorf("ran %v without --fix", r.calls)
 	}
-	if !strings.Contains(out.String(), "awtrix3 firmware 0.98 at 192.168.0.103") {
+	if !strings.Contains(out.String(), "awtrixng firmware 1.3.0 at 192.168.0.103") {
 		t.Errorf("output:\n%s", out.String())
 	}
 }
@@ -149,12 +149,12 @@ func TestNetworkListsEveryClock(t *testing.T) {
 	env, _ := testEnv(t, "dialout:x:20:ben", nil)
 	env.Scan = func(context.Context) ([]device.Info, error) {
 		return []device.Info{
-			{Host: "192.168.0.103", Kind: device.KindAwtrix, Version: "0.98"},
+			{Host: "192.168.0.103", Kind: device.KindNG, Version: "1.3.0"},
 			{Host: "192.168.0.120", Kind: device.KindStock, Version: "1.7.6"},
 		}, nil
 	}
 	res := checkNetwork(context.Background(), env)
-	if res.Status != OK || !strings.Contains(res.Detail, "awtrix3 firmware 0.98 at 192.168.0.103; stock firmware 1.7.6 at 192.168.0.120") {
+	if res.Status != OK || !strings.Contains(res.Detail, "awtrixng firmware 1.3.0 at 192.168.0.103; stock firmware 1.7.6 at 192.168.0.120") {
 		t.Errorf("network = %+v", res)
 	}
 }

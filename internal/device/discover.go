@@ -1,3 +1,5 @@
+// Package device talks to a TC001 clock over the local network, with AWTRIX NG
+// or the stock Ulanzi firmware.
 package device
 
 import (
@@ -15,9 +17,8 @@ import (
 type Kind string
 
 const (
-	KindStock  Kind = "stock"
-	KindAwtrix Kind = "awtrix3"
-	KindNG     Kind = "awtrixng"
+	KindStock Kind = "stock"
+	KindNG    Kind = "awtrixng"
 )
 
 // Info describes a clock found on the network. Locked means that the web login
@@ -48,11 +49,6 @@ func Identify(ctx context.Context, host string) (Info, error) {
 	}
 	if login, ok := errors.AsType[LoginError](err); ok && login.Challenge == ngChallenge {
 		return Info{Host: host, Kind: KindNG, Version: lockedVersion, Locked: true}, nil
-	}
-	a := NewAwtrix(host)
-	a.HTTP.Timeout = 3 * time.Second
-	if st, err := a.Stats(ctx); err == nil && st.Version != "" {
-		return Info{Host: host, Kind: KindAwtrix, Version: st.Version, Name: st.UID}, nil
 	}
 	s := NewStock(host)
 	s.HTTP.Timeout = 3 * time.Second

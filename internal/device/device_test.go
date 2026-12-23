@@ -2,32 +2,16 @@ package device_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/bencornia/pixie/internal/device"
 	"github.com/bencornia/pixie/internal/device/devicetest"
 )
-
-func init() {
-	device.RebootDelay = 0
-	device.PollInterval = 10 * time.Millisecond
-}
-
-func TestIdentifyAwtrix(t *testing.T) {
-	f := devicetest.NewAwtrix()
-	defer f.Close()
-	info, err := device.Identify(context.Background(), f.Host())
-	if err != nil || info.Kind != device.KindAwtrix || info.Version != "0.98" {
-		t.Errorf("info=%+v err=%v", info, err)
-	}
-}
 
 func TestIdentifyStock(t *testing.T) {
 	f := devicetest.NewStock()
@@ -50,21 +34,21 @@ func TestIdentifyOtherWebServer(t *testing.T) {
 }
 
 func TestDiscoverReturnsOnlyClocks(t *testing.T) {
-	aw := devicetest.NewAwtrix()
-	defer aw.Close()
+	ng := devicetest.NewNG()
+	defer ng.Close()
 	st := devicetest.NewStock()
 	defer st.Close()
 	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("<title>Router</title>"))
 	}))
 	defer other.Close()
-	hosts := []string{aw.Host(), st.Host(), strings.TrimPrefix(other.URL, "http://"), "127.0.0.1:1"}
+	hosts := []string{ng.Host(), st.Host(), strings.TrimPrefix(other.URL, "http://"), "127.0.0.1:1"}
 	found := device.Discover(context.Background(), hosts)
 	kinds := map[device.Kind]string{}
 	for _, f := range found {
 		kinds[f.Kind] = f.Host
 	}
-	if len(found) != 2 || kinds[device.KindAwtrix] != aw.Host() || kinds[device.KindStock] != st.Host() {
+	if len(found) != 2 || kinds[device.KindNG] != ng.Host() || kinds[device.KindStock] != st.Host() {
 		t.Errorf("found = %+v", found)
 	}
 }
@@ -76,64 +60,6 @@ func TestSubnetHostsSkipsNetworkAndBroadcast(t *testing.T) {
 	}
 	if n := len(device.SubnetHosts([]netip.Prefix{netip.MustParsePrefix("10.0.0.0/24")})); n != 254 {
 		t.Errorf("%d hosts in a /24", n)
-	}
-}
-
-func TestSetTimeKeepsOtherConfig(t *testing.T) {
-	f := devicetest.NewAwtrix()
-	defer f.Close()
-	a := device.NewAwtrix(f.Host())
-	if err := a.SetTime(context.Background(), "MST7MDT,M3.2.0,M11.1.0", "pool.ntp.org"); err != nil {
-		t.Fatal(err)
-	}
-	var cfg map[string]any
-	json.Unmarshal(f.Files["/DoNotTouch.json"], &cfg)
-	if cfg["Timezone"] != "MST7MDT,M3.2.0,M11.1.0" || cfg["NTP Server"] != "pool.ntp.org" {
-		t.Errorf("cfg = %v", cfg)
-	}
-	if _, ok := cfg["Broker"]; !ok {
-		t.Error("SetTime dropped the Broker key")
-	}
-}
-
-func TestRebootSucceedsWhenClockRestartsBeforeBodyArrives(t *testing.T) {
-	f := devicetest.NewAwtrix()
-	defer f.Close()
-	f.RebootCut = true
-	if err := device.NewAwtrix(f.Host()).Reboot(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if f.Reboots != 1 {
-		t.Errorf("reboots = %d", f.Reboots)
-	}
-}
-
-func TestRebootReportsHTTPErrors(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "busy", http.StatusServiceUnavailable)
-	}))
-	defer srv.Close()
-	err := device.NewAwtrix(strings.TrimPrefix(srv.URL, "http://")).Reboot(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "503") {
-		t.Errorf("err = %v", err)
-	}
-}
-
-func TestPostJSONReportsHTTPErrors(t *testing.T) {
-	f := devicetest.NewAwtrix()
-	defer f.Close()
-	err := device.NewAwtrix(f.Host()).PostJSON(context.Background(), "/api/switch", map[string]string{"name": "nope"})
-	if err == nil || !strings.Contains(err.Error(), "404") {
-		t.Errorf("err = %v", err)
-	}
-}
-
-func TestWaitForGivesUpWhenContextEnds(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-	err := device.WaitFor(ctx, func(context.Context) error { return errors.New("down") })
-	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "down") {
-		t.Errorf("err = %v", err)
 	}
 }
 

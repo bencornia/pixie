@@ -27,36 +27,6 @@ func byName(results []doctor.Result) map[string]doctor.Result {
 	return m
 }
 
-func TestAwtrixHealthy(t *testing.T) {
-	f := devicetest.NewAwtrix()
-	defer f.Close()
-	f.Files["/DoNotTouch.json"] = []byte(`{"NTP Server":"pool.ntp.org","Timezone":"MST7MDT,M3.2.0,M11.1.0"}`)
-	res, err := Check(context.Background(), device.Info{Host: f.Host(), Kind: device.KindAwtrix}, env(nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := byName(res)
-	for _, r := range res {
-		if r.Status != doctor.OK {
-			t.Errorf("%s: %+v", r.Name, r)
-		}
-	}
-	if m["firmware"].Detail != "AWTRIX 3 0.98, awtrix_test at "+f.Host() || m["battery"].Detail != "92%" ||
-		m["uptime"].Detail != "1h2m5s" || m["time server"].Detail != "pool.ntp.org" || m["app"].Detail != "Time" {
-		t.Errorf("results = %+v", res)
-	}
-}
-
-func TestAwtrixWrongZoneAndNoServerFail(t *testing.T) {
-	f := devicetest.NewAwtrix()
-	defer f.Close()
-	f.Files["/DoNotTouch.json"] = []byte(`{"NTP Server":"","Timezone":"CET-1CEST,M3.5.0,M10.5.0/3"}`)
-	m := byName(must(Check(context.Background(), device.Info{Host: f.Host(), Kind: device.KindAwtrix}, env(nil))))
-	if m["time zone"].Status != doctor.Fail || !strings.Contains(m["time zone"].Detail, "setup --awtrix3") || m["time server"].Status != doctor.Fail {
-		t.Errorf("zone=%+v server=%+v", m["time zone"], m["time server"])
-	}
-}
-
 func TestNGHealthy(t *testing.T) {
 	f := devicetest.NewNG()
 	defer f.Close()

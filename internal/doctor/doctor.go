@@ -187,7 +187,7 @@ func checkNetwork(ctx context.Context, env Env) Result {
 	if env.Host != "" {
 		info, err := env.Identify(ctx, env.Host)
 		if err != nil {
-			r.Status, r.Detail = Warn, err.Error()+"; run pixie setup (add --awtrix3 or --stock for other firmware)"
+			r.Status, r.Detail = Warn, err.Error()+"; run pixie setup (add --stock for the stock firmware)"
 			return r
 		}
 		found = []device.Info{info}
@@ -199,7 +199,7 @@ func checkNetwork(ctx context.Context, env Env) Result {
 		}
 	}
 	if len(found) == 0 {
-		r.Status, r.Detail = Warn, "no clock found on the local network; run pixie setup (add --awtrix3 or --stock for other firmware)"
+		r.Status, r.Detail = Warn, "no clock found on the local network; run pixie setup (add --stock for the stock firmware)"
 		return r
 	}
 	var parts []string

@@ -8,29 +8,27 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/bencornia/pixie"
-	"github.com/bencornia/pixie/internal/device"
 	"github.com/bencornia/pixie/internal/flash"
 )
 
-// flashCmd returns the flash command, which writes AWTRIX NG, AWTRIX 3 or the stock firmware over USB.
+// flashCmd returns the flash command, which writes AWTRIX NG or the stock firmware over USB.
 func flashCmd(app *App) *cobra.Command {
 	var (
-		port string
-		baud int
-		yes  bool
-		stub bool
-		kind func() device.Kind
+		stock bool
+		port  string
+		baud  int
+		yes   bool
+		stub  bool
 	)
 	cmd := &cobra.Command{
 		Use:   "flash",
-		Short: "Write AWTRIX NG (or AWTRIX 3, or the stock firmware) to the clock over USB",
+		Short: "Write AWTRIX NG (or the stock firmware) to the clock over USB",
 		Long: "flash writes firmware over USB with esptool, with the ESP32 ROM loader\n" +
 			"(esptool --no-stub). If the flash chip does not answer, it restarts the clock\n" +
 			"and tries again, up to 10 times.\n\n" +
 			"Without flags it writes AWTRIX NG " + pixie.NGVersion + ".\n" +
-			"With --awtrix3 it writes AWTRIX 3 " + pixie.AwtrixVersion + ".\n" +
 			"With --stock it writes the stock Ulanzi firmware " + pixie.StockVersion + " (without Wi-Fi settings).",
-		Example: "  pixie flash\n  pixie flash --awtrix3\n  pixie flash --stock",
+		Example: "  pixie flash\n  pixie flash --stock",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if _, err := app.LookPath("esptool"); err != nil {
@@ -48,10 +46,7 @@ func flashCmd(app *App) *cobra.Command {
 				}
 			}
 			name, parts, next := "AWTRIX NG "+pixie.NGVersion, app.NGParts(), "pixie setup"
-			switch kind() {
-			case device.KindAwtrix:
-				name, parts, next = "AWTRIX 3 "+pixie.AwtrixVersion, app.AwtrixParts(), "pixie setup --awtrix3"
-			case device.KindStock:
+			if stock {
 				name, parts, next = "stock Ulanzi "+pixie.StockVersion, app.StockParts(), "pixie setup --stock"
 			}
 			app.printf("WARNING: This replaces the firmware and erases the settings of the clock at %s.\n", port)
@@ -74,7 +69,7 @@ func flashCmd(app *App) *cobra.Command {
 			return nil
 		},
 	}
-	kind = firmwareFlags(cmd, "write")
+	cmd.Flags().BoolVar(&stock, "stock", false, "write the stock Ulanzi firmware instead of AWTRIX NG")
 	cmd.Flags().StringVar(&port, "port", "", "serial port of the clock (default: find the CH340 port)")
 	cmd.Flags().IntVar(&baud, "baud", 115200, "serial speed for esptool")
 	cmd.Flags().BoolVar(&stub, "stub", false, "use the faster esptool stub loader (it cannot reach the flash chip on some TC001 clocks)")

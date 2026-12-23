@@ -3,7 +3,6 @@ package health
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
@@ -44,11 +43,8 @@ func CheckTimeAPI(ctx context.Context) error {
 
 // Check reads the clock and returns one result per health check.
 func Check(ctx context.Context, info device.Info, env Env) ([]doctor.Result, error) {
-	switch info.Kind {
-	case device.KindNG:
+	if info.Kind == device.KindNG {
 		return checkNG(ctx, info, env)
-	case device.KindAwtrix:
-		return checkAwtrix(ctx, info, env)
 	}
 	return checkStock(ctx, info, env)
 }
@@ -75,51 +71,16 @@ func checkNG(ctx context.Context, info device.Info, env Env) ([]doctor.Result, e
 		doctor.Result{Name: "uptime", Detail: (time.Duration(st.Uptime) * time.Second).String()},
 		Memory(st.FreeHeap),
 		doctor.Result{Name: "app", Detail: st.App})
-	return append(results, clockTime(cfg.TZ, cfg.NTPServer, env.Zone, "pixie setup")...), nil
-}
-
-// clockTime checks the POSIX time zone and the NTP server of a clock. setup is
-// the command that repairs them.
-func clockTime(posix, ntp string, want tz.Zone, setup string) []doctor.Result {
-	zone := doctor.Result{Name: "time zone", Detail: posix}
-	if posix != want.POSIX {
+	zone := doctor.Result{Name: "time zone", Detail: cfg.TZ}
+	if cfg.TZ != env.Zone.POSIX {
 		zone.Status = doctor.Fail
-		zone.Detail = fmt.Sprintf("%s, but %s is %s; run %s", posix, want.Name, want.POSIX, setup)
+		zone.Detail = fmt.Sprintf("%s, but %s is %s; run pixie setup", cfg.TZ, env.Zone.Name, env.Zone.POSIX)
 	}
-	server := doctor.Result{Name: "time server", Detail: ntp}
-	if ntp == "" {
-		server.Status, server.Detail = doctor.Fail, "none; run "+setup
+	server := doctor.Result{Name: "time server", Detail: cfg.NTPServer}
+	if cfg.NTPServer == "" {
+		server.Status, server.Detail = doctor.Fail, "none; run pixie setup"
 	}
-	return []doctor.Result{zone, server}
-}
-
-// checkAwtrix checks a clock with AWTRIX 3.
-func checkAwtrix(ctx context.Context, info device.Info, env Env) ([]doctor.Result, error) {
-	a := device.NewAwtrix(info.Host)
-	st, err := a.Stats(ctx)
-	if err != nil {
-		return nil, err
-	}
-	data, err := a.ReadFile(ctx, "/DoNotTouch.json")
-	if err != nil {
-		return nil, err
-	}
-	var cfg struct {
-		Timezone string `json:"Timezone"`
-		NTP      string `json:"NTP Server"`
-	}
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		return nil, fmt.Errorf("read /DoNotTouch.json: %w", err)
-	}
-	results := []doctor.Result{
-		{Name: "firmware", Detail: fmt.Sprintf("AWTRIX 3 %s, %s at %s", st.Version, st.UID, info.Host)},
-		Signal(st.Signal),
-		Battery(st.Battery),
-		{Name: "uptime", Detail: (time.Duration(st.Uptime) * time.Second).String()},
-		Memory(st.RAM),
-		{Name: "app", Detail: st.App},
-	}
-	return append(results, clockTime(cfg.Timezone, cfg.NTP, env.Zone, "pixie setup --awtrix3")...), nil
+	return append(results, zone, server), nil
 }
 
 // checkStock checks a clock with the stock firmware.

@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -24,8 +23,7 @@ import (
 )
 
 func init() {
-	device.RebootDelay = 0
-	device.PollInterval = 10 * time.Millisecond
+	pollInterval = 10 * time.Millisecond
 }
 
 type recRunner struct {
@@ -71,9 +69,6 @@ func testApp(t *testing.T, input string) (*App, *bytes.Buffer, *recRunner) {
 		FindTimeout: 2 * time.Second,
 		NGParts:     func() []flash.Part { return []flash.Part{{Offset: 0, Name: "ng.bin", Data: []byte("n")}} },
 		StockParts:  func() []flash.Part { return []flash.Part{{Offset: 0, Name: "stock.bin", Data: []byte("s")}} },
-		AwtrixParts: func() []flash.Part {
-			return []flash.Part{{Offset: 0x1000, Name: "b.bin", Data: []byte("b")}, {Offset: 0x10000, Name: "a.bin", Data: []byte("a")}}
-		},
 	}, out, r
 }
 
@@ -109,29 +104,19 @@ func TestFlashWritesNGByDefaultAndStockWithFlag(t *testing.T) {
 	}
 }
 
-func TestFirmwareFlagsExcludeEachOther(t *testing.T) {
-	for _, c := range []string{"flash", "setup"} {
-		app, _, r := testApp(t, "yes\n")
-		err := run(app, c, "--awtrix3", "--stock")
-		if err == nil || !strings.Contains(err.Error(), "awtrix3 stock") || len(r.calls) != 0 {
-			t.Errorf("%s: err=%v calls=%v", c, err, r.calls)
-		}
-	}
-}
-
-func TestFlashAwtrixWritesPartsWithoutEraseAndHonorsFlags(t *testing.T) {
+func TestFlashDoesNotEraseAndHonorsFlags(t *testing.T) {
 	app, out, r := testApp(t, "")
-	if err := run(app, "flash", "--awtrix3", "--yes", "--port", "/dev/ttyUSB7", "--stub", "--baud", "460800"); err != nil {
+	if err := run(app, "flash", "--yes", "--port", "/dev/ttyUSB7", "--stub", "--baud", "460800"); err != nil {
 		t.Fatal(err)
 	}
 	if len(r.calls) != 1 || strings.Contains(r.calls[0], "erase") {
 		t.Fatalf("calls = %v", r.calls)
 	}
-	if w := r.calls[0]; !strings.HasPrefix(w, "esptool --port /dev/ttyUSB7 --baud 460800 write-flash 0x1000 ") || !strings.Contains(w, " 0x10000 ") {
+	if w := r.calls[0]; !strings.HasPrefix(w, "esptool --port /dev/ttyUSB7 --baud 460800 write-flash 0x0 ") {
 		t.Errorf("write call = %s", w)
 	}
-	if !strings.Contains(out.String(), "pixie setup --awtrix3") {
-		t.Errorf("output:\n%s", out)
+	if strings.Contains(out.String(), "Type yes") {
+		t.Errorf("--yes asks for confirmation:\n%s", out)
 	}
 }
 
@@ -181,40 +166,6 @@ func TestFlashRefusesWithoutConfirmationOrPrerequisites(t *testing.T) {
 	}
 }
 
-func TestSetupAwtrixSetsTimeRebootsAndAppliesPreset(t *testing.T) {
-	f := devicetest.NewAwtrix()
-	defer f.Close()
-	app, out, _ := testApp(t, "\n")
-	if err := run(app, "setup", "--awtrix3", "--ip", f.Host()); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	var cfg map[string]any
-	json.Unmarshal(f.Files["/DoNotTouch.json"], &cfg)
-	if cfg["Timezone"] != "MST7MDT,M3.2.0,M11.1.0" || cfg["NTP Server"] != "pool.ntp.org" || f.Reboots != 1 {
-		t.Errorf("cfg=%v reboots=%d", cfg, f.Reboots)
-	}
-	s := f.Settings
-	if s["TFORMAT"] != "%l:%M" || s["DFORMAT"] != "%m/%d/%y" || s["CEL"] != false || s["SOM"] != false || s["TMODE"] != 1.0 {
-		t.Errorf("settings = %v", s)
-	}
-	if !strings.Contains(out.String(), "awtrix_XXXXXX (password 12345678)") {
-		t.Errorf("output:\n%s", out)
-	}
-}
-
-func TestSetupAwtrixAppliesPresetWhenRebootResponseIsCut(t *testing.T) {
-	f := devicetest.NewAwtrix()
-	defer f.Close()
-	f.RebootCut = true
-	app, out, _ := testApp(t, "\n")
-	if err := run(app, "setup", "--awtrix3", "--ip", f.Host()); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	if f.Reboots != 1 || f.Settings["TFORMAT"] != "%l:%M" {
-		t.Errorf("reboots=%d settings=%v", f.Reboots, f.Settings)
-	}
-}
-
 func TestSetupSetsTimeAndPresetOnNG(t *testing.T) {
 	f := devicetest.NewNG()
 	defer f.Close()
@@ -257,8 +208,8 @@ func TestSetupFailsWhenClockRunsOtherFirmware(t *testing.T) {
 	defer f.Close()
 	app, _, _ := testApp(t, "\n")
 	app.FindTimeout = 100 * time.Millisecond
-	err := run(app, "setup", "--awtrix3", "--ip", f.Host())
-	if err == nil || !strings.Contains(err.Error(), "runs stock firmware, not awtrix3") {
+	err := run(app, "setup", "--ip", f.Host())
+	if err == nil || !strings.Contains(err.Error(), "runs stock firmware, not awtrixng") {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -273,7 +224,7 @@ func TestDoctorPrintsResults(t *testing.T) {
 			Ports:     func() []string { return []string{"/dev/ttyUSB0"} },
 			CanOpen:   func(string) bool { return true },
 			Identify: func(_ context.Context, h string) (device.Info, error) {
-				return device.Info{Host: h, Kind: device.KindAwtrix, Version: "0.98"}, nil
+				return device.Info{Host: h, Kind: device.KindNG, Version: "1.3.0"}, nil
 			},
 			Runner: &recRunner{},
 			Host:   host,
@@ -282,7 +233,7 @@ func TestDoctorPrintsResults(t *testing.T) {
 	if err := run(app, "doctor", "--ip", "10.0.0.9"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "awtrix3 firmware 0.98 at 10.0.0.9") {
+	if !strings.Contains(out.String(), "awtrixng firmware 1.3.0 at 10.0.0.9") {
 		t.Errorf("output:\n%s", out)
 	}
 }
@@ -327,31 +278,31 @@ func TestAppDeployAsksWhichClockWhenSeveralAnswer(t *testing.T) {
 }
 
 func TestSeveralClocksWithoutTerminalNeedIP(t *testing.T) {
-	a, b := devicetest.NewAwtrix(), devicetest.NewAwtrix()
+	a, b := devicetest.NewNG(), devicetest.NewNG()
 	defer a.Close()
 	defer b.Close()
 	app, _, _ := testApp(t, "\n")
 	app.Scan = scanOf(a.Host(), b.Host())
-	err := run(app, "setup", "--awtrix3")
+	err := run(app, "setup")
 	if err == nil || !strings.Contains(err.Error(), "--ip") || !strings.Contains(err.Error(), a.Host()) {
 		t.Errorf("err = %v", err)
 	}
-	if a.Reboots+b.Reboots != 0 {
+	if a.System["tzName"] != "Europe/Berlin" || b.System["tzName"] != "Europe/Berlin" {
 		t.Error("setup changed a clock")
 	}
 }
 
 func TestSetupPicksTheOnlyClockWithTheWantedFirmware(t *testing.T) {
-	aw, st := devicetest.NewAwtrix(), devicetest.NewStock()
-	defer aw.Close()
+	ng, st := devicetest.NewNG(), devicetest.NewStock()
+	defer ng.Close()
 	defer st.Close()
 	app, out, _ := testApp(t, "\n")
-	app.Scan = scanOf(aw.Host(), st.Host())
-	if err := run(app, "setup", "--awtrix3"); err != nil {
+	app.Scan = scanOf(ng.Host(), st.Host())
+	if err := run(app, "setup"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if aw.Reboots != 1 || len(st.Posts) != 0 {
-		t.Errorf("awtrix reboots=%d stock posts=%d", aw.Reboots, len(st.Posts))
+	if ng.System["tzName"] != "America/Denver" || len(st.Posts) != 0 {
+		t.Errorf("system=%v stock posts=%d", ng.System, len(st.Posts))
 	}
 }
 
@@ -506,7 +457,7 @@ func TestDeviceLoginRejectsBadInputAndKeepsLoginOff(t *testing.T) {
 }
 
 func TestDeviceLoginNeedsNG(t *testing.T) {
-	f := devicetest.NewAwtrix()
+	f := devicetest.NewStock()
 	defer f.Close()
 	app, _, _ := testApp(t, "")
 	if err := run(app, "device", "login", "--off", "--ip", f.Host()); err == nil || !strings.Contains(err.Error(), "not awtrixng") {

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -16,15 +15,23 @@ import (
 	"github.com/bencornia/pixie/internal/device/devicetest"
 )
 
-// fakeFFmpeg returns a white video of the given length, or one second of a 440 Hz tone.
+// fakeFFmpeg returns a video of the given length with a different pattern in each frame, or one second of a 440 Hz tone.
 func fakeFFmpeg(frames int) func(context.Context, io.Writer, string, ...string) error {
 	return func(_ context.Context, out io.Writer, name string, args ...string) error {
 		if name != "ffmpeg" {
 			return errors.New("unexpected program " + name)
 		}
 		if slices.Contains(args, "-vf") {
-			_, err := out.Write(bytes.Repeat([]byte{255}, frames*32*8*64*3))
-			return err
+			raw := make([]byte, 32*8*64*3)
+			for i := range frames {
+				for at := range raw {
+					raw[at] = byte((at/24 + 1) * (at/6144 + 1) * (i + 3) * 7919 >> 4)
+				}
+				if _, err := out.Write(raw); err != nil {
+					return err
+				}
+			}
+			return nil
 		}
 		tone := make([]float32, 20000)
 		for i := range tone {
@@ -60,7 +67,7 @@ func TestConvertThenDeploy(t *testing.T) {
 		t.Errorf("files %s", got)
 	}
 	script := filepath.Join(dir, "cat.ax")
-	if !strings.Contains(out.String(), "120 frames, 5.0 s") || !strings.Contains(out.String(), "pixie app deploy "+script+" --icon "+dir) {
+	if !strings.Contains(out.String(), "5.0 s, 24.0 frames per second on average") || !strings.Contains(out.String(), "pixie app deploy "+script+" --icon "+dir) {
 		t.Errorf("output:\n%s", out)
 	}
 	if err := run(app, "convert", "audio", "My cat.mp4", "--app", script, "--preview", filepath.Join(dir, "cat.wav")); err != nil {
@@ -74,7 +81,7 @@ func TestConvertThenDeploy(t *testing.T) {
 	if len(f.Files) != 3 || !strings.HasPrefix(string(f.Files["/ICONS/cat-2.gif"]), "GIF89a") {
 		t.Errorf("%d files on the clock", len(f.Files))
 	}
-	if s := f.Scripts["cat"]; !strings.Contains(s, "self.ends=[2000,4000,5000]") || !strings.Contains(s, "self.cues=[0]") || !strings.Contains(s, "x:d=32,o=5,b=150:") {
+	if s := f.Scripts["cat"]; !strings.Contains(s, ",5000]") || !strings.Contains(s, "self.cues=[0]") || !strings.Contains(s, "x:d=32,o=5,b=150:") {
 		t.Errorf("script:\n%s", s)
 	}
 }
@@ -112,7 +119,7 @@ func TestConvertVideoReplacesOnlyItsOwnFiles(t *testing.T) {
 func TestConvertAudioPrintsTunes(t *testing.T) {
 	app, out, _ := testApp(t, "")
 	app.Exec = fakeFFmpeg(0)
-	if err := run(app, "convert", "audio", "a.wav"); err != nil || !strings.HasPrefix(out.String(), "0 x:d=32,o=5,b=150:") || !strings.Contains(out.String(), "a4") {
+	if err := run(app, "convert", "audio", "a.wav"); err != nil || !strings.HasPrefix(out.String(), "0 x:d=32,o=5,b=150:") || !strings.Contains(out.String(), "a\n") {
 		t.Errorf("err=%v output:\n%s", err, out)
 	}
 }
@@ -126,6 +133,7 @@ func TestConvertErrors(t *testing.T) {
 		"not an app name":                {"video", "My cat.mp4"},
 		"--fps must be from 1 to 40":     {"video", "a.mp4", "--fps", "60"},
 		"--crop must be":                 {"video", "a.mp4", "--crop", "0"},
+		"--size must be":                 {"video", "a.mp4", "--size", "3"},
 		"line 1: height":                 {"video", "a.mp4", "--shots", shots},
 		"none of the others can be":      {"video", "a.mp4", "--shots", shots, "--crop", "1"},
 		"--fps must be more":             {"audio", "a.mp4", "--fps", "0"},

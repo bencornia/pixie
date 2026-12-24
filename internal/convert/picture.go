@@ -135,9 +135,8 @@ func grade(frames []Frame, gamma float64) {
 	}
 }
 
-// steady keeps an LED as it is until its color changes clearly. This stops flicker and makes the GIFs smaller.
-func steady(frames []Frame) {
-	const threshold = 12
+// steady keeps an LED as it is until its color changes by more than the threshold. This stops flicker and makes the GIFs smaller.
+func steady(frames []Frame, threshold float64) {
 	for i := 1; i < len(frames); i++ {
 		for led, v := range frames[i] {
 			old := frames[i-1][led]
@@ -148,29 +147,25 @@ func steady(frames []Frame) {
 	}
 }
 
-// split returns the end frame of each part. A part ends at the last hard cut
-// that it can reach, or after the longest length.
-func split(frames []Frame, longest int) []int {
-	const hardCut = 25
-	var ends []int
-	for start := 0; start < len(frames); {
-		stop := min(start+longest, len(frames))
-		if stop < len(frames) {
-			for i := stop; i >= start+max(longest/3, 1); i-- {
-				var change float64
-				for led, v := range frames[i] {
-					for c := range 3 {
-						change += math.Abs(v[c] - frames[i-1][led][c])
-					}
-				}
-				if change/(Width*Height*3) > hardCut {
-					stop = i
-					break
-				}
-			}
+// change returns the mean difference between two frames, from 0 to 255.
+func change(a, b *Frame) float64 {
+	var sum float64
+	for led, v := range a {
+		for c := range 3 {
+			sum += math.Abs(v[c] - b[led][c])
 		}
-		ends = append(ends, stop)
-		start = stop
 	}
-	return ends
+	return sum / (Width * Height * 3)
+}
+
+// thin returns the frames to keep. It drops a frame if the last kept frame still
+// looks almost the same, so fast scenes keep more frames than slow scenes.
+func thin(frames []Frame, limit float64) []int {
+	kept := []int{0}
+	for i := range frames {
+		if change(&frames[i], &frames[kept[len(kept)-1]]) > limit {
+			kept = append(kept, i)
+		}
+	}
+	return kept
 }

@@ -97,9 +97,13 @@ pixie app deploy cat/cat.ax --icon cat --show
 Each LED shows the average color of its part of the frame. Large shapes, strong
 colors, and close-ups work best.
 
-- The clock loads a full GIF into its small memory, so the clip becomes GIFs of up to
-  2 seconds. The script plays them one after the other.
-- One minute of video needs 150 to 350 KB. The clock has 512 KB for all files.
+- The clock loads a full GIF into its small memory, so the clip becomes many short
+  GIFs. The script plays them one after the other.
+- The clock has 512 KB for all files. The GIFs can use 400 KB, unless you change
+  `--size`. The clock needs free space to save the script: if the space is too small,
+  the app is gone after a restart.
+- If a video does not fit, slow scenes get fewer frames, and fast scenes stay smooth. A
+  short clip plays at 24 frames per second, and 4 minutes play at about 10.
 - `pixie app remove` does not remove the GIFs. Delete them in the web UI of the clock.
 - The display is wide (4:1). `--crop 0.6` keeps the middle 60% of the frame height, so
   the picture gets less flat.
@@ -118,8 +122,9 @@ as for the video:
 pixie convert audio cat.mp4 --app cat/cat.ax --preview cat.wav
 ```
 
-The buzzer plays one tone at a time. A recording of one instrument can work, but
-speech, effects, and film music sound random. Listen to the `--preview` file first.
+The buzzer plays one tone at a time. The tunes follow the strongest melody, one octave
+higher, and leave out speech and effects. Music with a clear melody works best. A clip
+with only speech and effects sounds random. Listen to the `--preview` file first.
 To turn the sound off, use the **Sound** setting of the app in the web UI.
 
 ## Flashing

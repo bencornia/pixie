@@ -154,7 +154,7 @@ func TestSteadyIgnoresNoiseButNotSlowFades(t *testing.T) {
 		frames[i][0][0] = float64(i % 2 * 5)
 		frames[i][1][0] = float64(i)
 	}
-	steady(frames)
+	steady(frames, 12)
 	if frames[39][0][0] != 0 || frames[39][1][0] < 26 {
 		t.Errorf("noise %v fade %v", frames[39][0], frames[39][1])
 	}
@@ -168,17 +168,18 @@ func TestFrameTimesDoNotDrift(t *testing.T) {
 	}
 }
 
-// TestSplitPrefersACut checks parts with and without a cut that they can reach.
-func TestSplitPrefersACut(t *testing.T) {
-	frames := make([]Frame, 250)
-	for i := 70; i < len(frames); i++ {
-		frames[i] = fill(200, 200, 200)
+// TestThinKeepsFastFrames checks a still scene, a slow fade, and fast changes.
+func TestThinKeepsFastFrames(t *testing.T) {
+	frames := make([]Frame, 30)
+	for i := range 10 {
+		frames[10+i] = fill(float64(i), float64(i), float64(i))
+		frames[20+i] = fill(float64(i*20+30), 0, 0)
 	}
-	if got := split(frames, 96); !slices.Equal(got, []int{70, 166, 250}) {
-		t.Errorf("got %v", got)
+	if got, want := thin(frames, 3), []int{0, 14, 18, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
-	if got := split(frames[:3], 1); !slices.Equal(got, []int{1, 2, 3}) {
-		t.Errorf("got %v", got)
+	if got := thin(frames[:10], 0); !slices.Equal(got, []int{0}) {
+		t.Errorf("still scene: %v", got)
 	}
 }
 
@@ -258,26 +259,91 @@ func TestPaletteKeepsRareColorsNextToCommonOnes(t *testing.T) {
 	}
 }
 
-// TestLargePartGetsHalfTheFrames checks that a part with much detail keeps its time.
-func TestLargePartGetsHalfTheFrames(t *testing.T) {
+// noise returns frames that are different in every LED.
+func noise(count int) []Frame {
 	random := rand.New(rand.NewPCG(1, 2))
-	frames := make([]Frame, 75)
+	frames := make([]Frame, count)
 	for i := range frames {
 		for led := range frames[i] {
 			frames[i][led] = [3]float64{random.Float64() * 255, random.Float64() * 255, random.Float64() * 255}
 		}
 	}
+	return frames
+}
+
+// TestPartsFitTheMemoryAndKeepAllFrames plays all parts, one after the other.
+func TestPartsFitTheMemoryAndKeepAllFrames(t *testing.T) {
+	frames := append(noise(150), make([]Frame, 100)...)
 	palette := makePalette(frames)
-	indexes, times := toIndexes(frames, palette), frameTimes(75, 24)
-	for count, want := range map[int]int{20: 20, 75: 38} {
-		data, err := encodePart(indexes[:count], times[:count], palette)
-		if err != nil {
-			t.Fatal(err)
+	indexes, times := toIndexes(frames, palette), frameTimes(len(frames), 24)
+	parts, ends, err := encodeParts(indexes, times, palette)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(parts) < 3 || len(parts) > 5 || len(ends) != len(parts) || ends[len(ends)-1] != 250 {
+		t.Fatalf("%d parts, ends %v", len(parts), ends)
+	}
+	start := 0
+	for i, data := range parts {
+		if len(data) > 16300 || i < len(parts)-1 && len(data) < 15500 {
+			t.Errorf("part %d has %d bytes", i, len(data))
 		}
-		got, delays := play(t, data)
-		if len(got) != want || sum(delays) != sum(times[:count])+50 {
-			t.Errorf("%d frames: got %d frames, %d time units", count, len(got), sum(delays))
+		shown, delays := play(t, data)
+		if sum(delays) != sum(times[start:ends[i]])+50 {
+			t.Errorf("part %d takes %d, want %d", i, sum(delays), sum(times[start:ends[i]])+50)
 		}
+		for n := range min(len(shown), 150-start) {
+			r, g, b, _ := palette[indexes[start+n][77]].RGBA()
+			if c := shown[n].RGBAAt(77%Width, 77/Width); uint32(c.R) != r>>8 || uint32(c.G) != g>>8 || uint32(c.B) != b>>8 {
+				t.Fatalf("part %d frame %d is %v", i, n, c)
+			}
+		}
+		start = ends[i]
+	}
+}
+
+// TestVideoFitsTheSize checks that a clip loses frames in fast scenes last, keeps its time, and has a limit.
+func TestVideoFitsTheSize(t *testing.T) {
+	random := rand.New(rand.NewPCG(7, 8))
+	run := func(_ context.Context, out io.Writer, _ string, _ ...string) error {
+		raw := make([]byte, rawFrame)
+		for i := range 480 {
+			for at := range raw {
+				if i >= 240 {
+					raw[at] = byte(random.IntN(256))
+				} else {
+					raw[at] = byte(100 + at%50 + random.IntN(2+i/60))
+				}
+			}
+			out.Write(raw)
+		}
+		return nil
+	}
+	o := VideoOptions{FPS: 24, Gamma: 1.1, Size: 1 << 20, Shots: WholeVideo(1)}
+	full, err := Video(context.Background(), run, "x.mp4", o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Size = full.Size / 2
+	small, err := Video(context.Background(), run, "x.mp4", o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if small.Size > o.Size || small.Size < o.Size*7/10 || small.Frames >= full.Frames {
+		t.Errorf("size %d of %d, %d of %d frames", small.Size, o.Size, small.Frames, full.Frames)
+	}
+	for _, clip := range []Clip{full, small} {
+		size := 0
+		for _, data := range clip.GIFs {
+			size += (len(data) + 4095) / 4096 * 4096
+		}
+		if clip.Ends[len(clip.Ends)-1] != 20000 || clip.Size != size {
+			t.Errorf("ends %v size %d, want %d", clip.Ends, clip.Size, size)
+		}
+	}
+	o.Size = 1
+	if _, err := Video(context.Background(), run, "x.mp4", o); err == nil || !strings.Contains(err.Error(), "too long") {
+		t.Errorf("got %v", err)
 	}
 }
 
@@ -295,27 +361,29 @@ func TestVideoJoinsShots(t *testing.T) {
 		}
 		return nil
 	}
-	o := VideoOptions{FPS: 24, Gamma: 1.1, Part: 1.5, Shots: []Shot{{0, 24, 0.5, 0.5, 0.5}, {48, 72, 1, 0.5, 0.5}}}
+	o := VideoOptions{FPS: 24, Gamma: 1.1, Size: 1 << 20, Shots: []Shot{{0, 24, 0.5, 0.5, 0.5}, {48, 72, 1, 0.5, 0.5}}}
 	clip, err := Video(context.Background(), run, "x.mp4", o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if clip.Frames != 48 || !slices.Equal(clip.Ends, []int{1000, 2000}) || len(clip.GIFs) != 2 {
-		t.Errorf("frames %d ends %v", clip.Frames, clip.Ends)
+	if clip.Frames != 2 || !slices.Equal(clip.Ends, []int{2000}) || clip.Size != 4096 {
+		t.Fatalf("frames %d ends %v size %d", clip.Frames, clip.Ends, clip.Size)
 	}
 	if !strings.Contains(filters[1], "between(n,48,71)") {
 		t.Errorf("filter %s", filters[1])
 	}
-	first, _ := play(t, clip.GIFs[0])
-	second, _ := play(t, clip.GIFs[1])
-	if first[0].RGBAAt(9, 4).R != 255 || second[0].RGBAAt(9, 4).B != 255 || second[0].RGBAAt(9, 4).R != 0 {
+	shown, delays := play(t, clip.GIFs[0])
+	if len(shown) != 2 || !slices.Equal(delays, []int{100, 150}) {
+		t.Fatalf("%d frames, times %v", len(shown), delays)
+	}
+	if shown[0].RGBAAt(9, 4).R != 255 || shown[1].RGBAAt(9, 4).B != 255 || shown[1].RGBAAt(9, 4).R != 0 {
 		t.Error("wrong colors")
 	}
 	script, err := clip.Script("cat")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"# @name    cat\n", "cat-0 to cat-1", "self.ends=[1000,2000]", `"cat-"+str(i)`, "A clip of 2 seconds"} {
+	for _, want := range []string{"# @name    cat\n", "cat-0 to cat-0", "self.ends=[2000]", `"cat-"+str(i)`, "A clip of 2 seconds"} {
 		if !strings.Contains(script, want) {
 			t.Errorf("the script has no %q", want)
 		}
@@ -327,7 +395,7 @@ func TestVideoErrors(t *testing.T) {
 	broken := errors.New("broken")
 	for _, want := range []error{broken, nil} {
 		run := func(context.Context, io.Writer, string, ...string) error { return want }
-		_, err := Video(context.Background(), run, "x.mp4", VideoOptions{FPS: 24, Gamma: 1, Part: 2, Shots: WholeVideo(1)})
+		_, err := Video(context.Background(), run, "x.mp4", VideoOptions{FPS: 24, Gamma: 1, Size: 1 << 20, Shots: WholeVideo(1)})
 		if err == nil || want != nil && !errors.Is(err, want) || want == nil && !strings.Contains(err.Error(), "no frames") {
 			t.Errorf("got %v", err)
 		}

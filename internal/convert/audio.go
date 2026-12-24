@@ -17,6 +17,8 @@ const (
 	// stepMS is the length of the shortest note.
 	stepMS = 50
 	hop    = rate * stepMS / 1000
+	// second is the number of steps in one second.
+	second = 1000 / stepMS
 	// lowNote and highNote are the MIDI notes that sound good on the buzzer.
 	lowNote  = 60
 	highNote = 90
@@ -33,8 +35,8 @@ type note struct {
 }
 
 // Audio follows the strongest melody in the audio of a file. The buzzer plays
-// one tone at a time, so the melody keeps the rhythm and the pauses, but no
-// voices. With shots, it uses only the time of these shots.
+// one tone at a time, so the result has no voices and no chords. It is one octave
+// higher than the original, because the buzzer is weak at low notes. With shots, it uses only the time of these shots.
 func Audio(ctx context.Context, run Exec, path string, fps float64, shots []Shot) (Melody, error) {
 	var raw bytes.Buffer
 	err := run(ctx, &raw, "ffmpeg", "-nostdin", "-v", "error", "-i", path, "-vn", "-ac", "1",
@@ -58,70 +60,87 @@ func Audio(ctx context.Context, run Exec, path string, fps float64, shots []Shot
 	if len(sound) < hop {
 		return nil, errors.New("the file has no audio in this time")
 	}
-	return toNotes(transcribe(sound)), nil
+	melody := toNotes(transcribe(sound))
+	for i := range melody {
+		if melody[i].pitch != pause {
+			melody[i].pitch += 12
+		}
+	}
+	return melody, nil
 }
 
-// transcribe returns the note of each step, and the steps where the sound gets
-// loud suddenly. Long, loud noise becomes a low trill.
+// transcribe returns the note of each step, and the steps where a note starts
+// again. It follows the music and not the effects: a short, loud effect does not
+// cut a note, and long noise becomes a pause.
 func transcribe(sound []float64) (line []int, hits []bool) {
 	const (
-		silent   = -100
-		quiet    = 32
-		dip      = 7
-		loud     = 14
-		noise    = 0.035
-		minNoise = 16
+		silent = -100
+		quiet  = 32
+		weak   = 0.2
+		noise  = 0.035
+		again  = 2
+		apart  = 8
 	)
 	level := loudness(spectrum(sound, fineWindow))
-	wide := spectrum(sound, wideWindow)
-	strength, tone := tones(wide)
+	strength, tone := tones(spectrum(sound, wideWindow))
+	column := make([]float64, len(strength))
+	for n := range strength[0] {
+		for i := range strength {
+			column[i] = strength[i][n]
+		}
+		for i, v := range medianFilter(column, 5) {
+			strength[i][n] = v
+		}
+	}
 	line = followMelody(strength)
 	tone = medianFilter(tone, 9)
-	near := maxFilter(level, 4)
 	top := slices.Max(level)
-
-	center := make([]float64, len(wide))
-	for i, row := range wide {
-		var sum, weighted float64
-		for bin, v := range row {
-			sum += v
-			weighted += v * float64(bin)
-		}
-		center[i] = weighted / (sum + 1e-9) * rate / wideWindow
+	present := make([]float64, len(line))
+	for i, pitch := range line {
+		present[i] = strength[i][pitch-lowNote]
 	}
-	center = medianFilter(center, 9)
+	near := maxFilter(present, second)
 
-	noisy := make([]bool, len(line))
+	hits = make([]bool, len(line))
+	last := 0
+	for i := range line {
+		if i >= 3 && i-last >= apart && present[i] > again*present[i-3] && present[i] > near[i]/2 {
+			hits[i], last = true, i
+		}
+	}
+	for i := range line {
+		if level[i] < silent || level[i] <= top-quiet || tone[i] < noise || present[i] < weak*near[i] {
+			line[i] = pause
+		}
+	}
+	return joinShort(line), hits
+}
+
+// joinShort gives short notes and short pauses to the note before them, because
+// they sound like errors.
+func joinShort(line []int) []int {
+	const (
+		shortNote  = 3
+		shortPause = 15
+	)
+	out := slices.Clone(line)
 	for start := 0; start < len(line); {
 		end := start
-		for end < len(line) && tone[end] < noise && level[end] > top-loud {
+		for end < len(line) && line[end] == line[start] {
 			end++
 		}
-		if end-start >= minNoise {
+		shortest := shortNote
+		if line[start] == pause {
+			shortest = shortPause
+		}
+		if start > 0 && end-start < shortest {
 			for i := start; i < end; i++ {
-				noisy[i] = true
+				out[i] = out[start-1]
 			}
 		}
-		start = end + 1
+		start = end
 	}
-
-	rise := make([]float64, len(level))
-	for i := 1; i < len(level); i++ {
-		rise[i] = level[i] - level[i-1]
-	}
-	sharpest := maxFilter(rise, 1)
-	hits = make([]bool, len(line))
-	for i := range line {
-		hits[i] = rise[i] > 3 && rise[i] >= sharpest[i]
-		switch {
-		case level[i] < silent || level[i] <= top-quiet || level[i] <= near[i]-dip:
-			line[i] = pause
-		case noisy[i]:
-			pitch := 57 + 12*math.Log2(max(center[i], 1)/440)
-			line[i] = int(min(max(pitch, lowNote), lowNote+24)) + i%2
-		}
-	}
-	return line, hits
+	return out
 }
 
 // spectrum returns the strength of each frequency, one row for each step.

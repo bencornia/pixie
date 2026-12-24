@@ -54,6 +54,7 @@ func convertVideoCmd(app *App) *cobra.Command {
 		out   string
 		shots string
 		crop  float64
+		size  int
 		force bool
 	)
 	cmd := &cobra.Command{
@@ -61,7 +62,8 @@ func convertVideoCmd(app *App) *cobra.Command {
 		Short: "Write an app that plays a video, one color for each part of the frame",
 		Long: "convert video writes a folder with a Berry script and its GIFs. The clock\n" +
 			"loads a full GIF into its small memory, so the clip becomes many short GIFs.\n" +
-			"One minute of video needs 150 to 350 KB, and the clock has 512 KB for all files.\n\n" +
+			"The clock has 512 KB for all files, and --size is the space for the GIFs. If a\n" +
+			"video needs more, slow scenes get fewer frames, and fast scenes stay smooth.\n\n" +
 			"The display is wide (4:1). --crop keeps only a part of the frame height, so\n" +
 			"the picture gets less flat. A shot list sets the crop for each shot, and leaves\n" +
 			"out the other frames. Each line has: start end height x y\n" +
@@ -80,9 +82,13 @@ func convertVideoCmd(app *App) *cobra.Command {
 			if o.FPS < 1 || o.FPS > 40 {
 				return errors.New("--fps must be from 1 to 40")
 			}
-			if !(crop > 0 && crop <= 1) || !(o.Gamma > 0) || !(o.Part > 0) {
-				return errors.New("--crop must be from 0 to 1, and --gamma and --part must be more than 0")
+			if !(crop > 0 && crop <= 1) || !(o.Gamma > 0) {
+				return errors.New("--crop must be from 0 to 1, and --gamma must be more than 0")
 			}
+			if size < 4 {
+				return errors.New("--size must be 4 or more")
+			}
+			o.Size = size * 1024
 			if out == "" {
 				out = name
 			}
@@ -112,30 +118,29 @@ func convertVideoCmd(app *App) *cobra.Command {
 			if err := os.MkdirAll(out, 0o755); err != nil {
 				return err
 			}
-			size := 0
 			for i, data := range clip.GIFs {
 				if err := os.WriteFile(filepath.Join(out, convert.GIFName(name, i)), data, 0o644); err != nil {
 					return err
 				}
-				size += len(data)
 			}
 			file := filepath.Join(out, name+".ax")
 			if err := os.WriteFile(file, []byte(script), 0o644); err != nil {
 				return err
 			}
-			app.printf("Wrote %s and %d GIFs: %d frames, %.1f s, %d KB.\n",
-				file, len(clip.GIFs), clip.Frames, float64(clip.Ends[len(clip.Ends)-1])/1000, (size+1023)/1024)
+			seconds := float64(clip.Ends[len(clip.Ends)-1]) / 1000
+			app.printf("Wrote %s and %d GIFs: %.1f s, %.1f frames per second on average, %d KB on the clock.\n",
+				file, len(clip.GIFs), seconds, float64(clip.Frames)/seconds, clip.Size/1024)
 			app.printf("Install it with: pixie app deploy %s --icon %s --show\n", file, out)
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "app name (default: the file name without the extension)")
 	cmd.Flags().StringVar(&out, "out", "", "folder to write (default: the app name)")
-	cmd.Flags().Float64Var(&o.FPS, "fps", 24, "frames per second")
+	cmd.Flags().Float64Var(&o.FPS, "fps", 24, "most frames per second")
 	cmd.Flags().Float64Var(&crop, "crop", 1, "part of the frame height to keep")
 	cmd.Flags().StringVar(&shots, "shots", "", "file with a shot list")
 	cmd.Flags().Float64Var(&o.Gamma, "gamma", 1.1, "contrast; a higher value makes the picture darker")
-	cmd.Flags().Float64Var(&o.Part, "part", 2, "longest GIF in seconds")
+	cmd.Flags().IntVar(&size, "size", 400, "most space for the GIFs on the clock in KB")
 	cmd.Flags().BoolVar(&force, "force", false, "replace the clip if the folder already has it")
 	cmd.MarkFlagsMutuallyExclusive("crop", "shots")
 	return cmd
@@ -169,8 +174,8 @@ func convertAudioCmd(app *App) *cobra.Command {
 		Use:   "audio <file>",
 		Short: "Turn the melody of an audio or video file into tunes for the buzzer",
 		Long: "convert audio follows the strongest melody of a file and writes it as RTTTL\n" +
-			"tunes. The buzzer plays one tone at a time, so voices, chords and effects do\n" +
-			"not work. A recording of one instrument gives the best result.\n\n" +
+			"tunes, one octave higher. The buzzer plays one tone at a time, so it leaves out\n" +
+			"voices, chords and effects. Music with a clear melody gives the best result.\n\n" +
 			"--app adds the tunes to an app from pixie convert video. Use the same --shots\n" +
 			"and --fps for both commands. Without --app, the tunes go to the screen, each\n" +
 			"with its start time in ms.",

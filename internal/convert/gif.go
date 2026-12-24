@@ -167,36 +167,48 @@ func toIndexes(frames []Frame, palette color.Palette) [][]uint8 {
 	return out
 }
 
-// encodeGIF writes frames as a GIF. Each frame holds only the area that changes, and equal frames become one long frame.
-func encodeGIF(frames [][]uint8, times []int, palette color.Palette) ([]byte, error) {
-	g := gif.GIF{Config: image.Config{ColorModel: palette, Width: Width, Height: Height}}
-	for i, frame := range frames {
-		area := image.Rect(0, 0, Width, Height)
-		if i > 0 {
-			area = image.Rectangle{}
-			for led, index := range frame {
-				if index != frames[i-1][led] {
-					area = area.Union(image.Rect(led%Width, led/Width, led%Width+1, led/Width+1))
-				}
-			}
-			if area.Empty() {
-				g.Delay[len(g.Delay)-1] += times[i]
-				continue
+// drawFrame returns the area of a frame that is different from the frame before,
+// or nil if nothing is different. The first frame has no frame before it.
+func drawFrame(before, frame []uint8, palette color.Palette) *image.Paletted {
+	area := image.Rect(0, 0, Width, Height)
+	if before != nil {
+		area = image.Rectangle{}
+		for led, index := range frame {
+			if index != before[led] {
+				area = area.Union(image.Rect(led%Width, led/Width, led%Width+1, led/Width+1))
 			}
 		}
-		img := image.NewPaletted(area, palette)
-		for y := area.Min.Y; y < area.Max.Y; y++ {
-			for x := area.Min.X; x < area.Max.X; x++ {
-				index := frame[y*Width+x]
-				if i > 0 && index == frames[i-1][y*Width+x] {
-					index = unchanged
-				}
-				img.SetColorIndex(x, y, index)
+		if area.Empty() {
+			return nil
+		}
+	}
+	img := image.NewPaletted(area, palette)
+	for y := area.Min.Y; y < area.Max.Y; y++ {
+		for x := area.Min.X; x < area.Max.X; x++ {
+			index := frame[y*Width+x]
+			if before != nil && index == before[y*Width+x] {
+				index = unchanged
 			}
+			img.SetColorIndex(x, y, index)
+		}
+	}
+	return img
+}
+
+// encodeGIF writes frames as a GIF. Frames that are equal become one long frame.
+func encodeGIF(frames [][]uint8, times []int, palette color.Palette) ([]byte, error) {
+	g := gif.GIF{Config: image.Config{ColorModel: palette, Width: Width, Height: Height}}
+	var before []uint8
+	for i, frame := range frames {
+		img := drawFrame(before, frame, palette)
+		if img == nil {
+			g.Delay[len(g.Delay)-1] += times[i]
+			continue
 		}
 		g.Image = append(g.Image, img)
 		g.Delay = append(g.Delay, times[i])
 		g.Disposal = append(g.Disposal, gif.DisposalNone)
+		before = frame
 	}
 	var out bytes.Buffer
 	if err := gif.EncodeAll(&out, &g); err != nil {
@@ -205,28 +217,54 @@ func encodeGIF(frames [][]uint8, times []int, palette color.Palette) ([]byte, er
 	return out.Bytes(), nil
 }
 
-// encodePart writes one part of the clip. If the GIF is too large for the memory
-// of the clock, it keeps only every second frame. The last frame waits, so the
-// part does not start again before the next one loads.
-func encodePart(frames [][]uint8, times []int, palette color.Palette) ([]byte, error) {
+// encodeParts writes frames as a list of GIFs. Each GIF holds as many frames as
+// the memory of the clock allows, so a fast scene gets many short GIFs. It also
+// returns the end of each GIF, as a frame number.
+func encodeParts(frames [][]uint8, times []int, palette color.Palette) (parts [][]byte, ends []int, err error) {
 	const (
-		maxBytes = 16000
+		maxBytes = 16300
+		// overhead is the size of a GIF without its frames, and hold is the time that the
+		// last frame waits, so a part does not start again before the next one loads.
+		overhead = 13 + 3*(unchanged+1) + 1
+		loop     = 19
 		hold     = 50
 	)
-	times = slices.Clone(times)
-	times[len(times)-1] += hold
-	data, err := encodeGIF(frames, times, palette)
-	if err != nil || len(data) <= maxBytes {
-		return data, err
-	}
-	var half [][]uint8
-	var pairs []int
-	for i, frame := range frames {
-		if i%2 == 0 {
-			half, pairs = append(half, frame), append(pairs, times[i])
-		} else {
-			pairs[len(pairs)-1] += times[i]
+	frameSize := func(before, frame []uint8) (int, error) {
+		img := drawFrame(before, frame, palette)
+		if img == nil {
+			return 0, nil
 		}
+		var out bytes.Buffer
+		err := gif.EncodeAll(&out, &gif.GIF{
+			Image: []*image.Paletted{img}, Delay: []int{1}, Disposal: []byte{gif.DisposalNone},
+			Config: image.Config{ColorModel: palette, Width: Width, Height: Height},
+		})
+		return out.Len() - overhead, err
 	}
-	return encodeGIF(half, pairs, palette)
+	for start := 0; start < len(frames); {
+		size, err := frameSize(nil, frames[start])
+		if err != nil {
+			return nil, nil, err
+		}
+		size += overhead + loop
+		end := start + 1
+		for ; end < len(frames); end++ {
+			more, err := frameSize(frames[end-1], frames[end])
+			if err != nil {
+				return nil, nil, err
+			}
+			if size += more; size > maxBytes {
+				break
+			}
+		}
+		delays := slices.Clone(times[start:end])
+		delays[len(delays)-1] += hold
+		data, err := encodeGIF(frames[start:end], delays, palette)
+		if err != nil {
+			return nil, nil, err
+		}
+		parts, ends = append(parts, data), append(ends, end)
+		start = end
+	}
+	return parts, ends, nil
 }

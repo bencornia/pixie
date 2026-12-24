@@ -9,6 +9,9 @@ import (
 	_ "embed"
 )
 
+// block is the unit of storage on the clock. Each file uses full blocks.
+const block = 4096
+
 // playerSource is the Berry app that plays the parts of a clip.
 //
 //go:embed player.ax.tmpl
@@ -22,14 +25,17 @@ type VideoOptions struct {
 	FPS float64
 	// Gamma makes the picture darker if it is higher. The clock adds its own gamma.
 	Gamma float64
-	// Part is the longest GIF in seconds. The clock loads a full GIF into its small memory.
-	Part  float64
+	// Size is the most space that the GIFs can use on the clock, in bytes. To fit, slow scenes get fewer frames.
+	Size  int
 	Shots []Shot
 }
 
 // Clip is a converted video.
 type Clip struct {
+	// Frames is the number of different frames in the GIFs.
 	Frames int
+	// Size is the space that the GIFs use on the clock, in bytes.
+	Size int
 	// GIFs are the parts of the clip. They play one after the other.
 	GIFs [][]byte
 	// Ends is the end time of each GIF in ms.
@@ -47,23 +53,57 @@ func Video(ctx context.Context, run Exec, path string, o VideoOptions) (Clip, er
 		frames = append(frames, shot...)
 	}
 	grade(frames, o.Gamma)
-	steady(frames)
+	steady(frames, 12)
 	palette := makePalette(frames)
 	indexes := toIndexes(frames, palette)
 	times := frameTimes(len(frames), o.FPS)
-	clip := Clip{Frames: len(frames)}
-	start, now := 0, 0
-	for _, end := range split(frames, max(int(o.Part*o.FPS), 1)) {
-		data, err := encodePart(indexes[start:end], times[start:end], palette)
+	encode := func(limit float64) (Clip, error) {
+		kept := thin(frames, limit)
+		shown, delays := make([][]uint8, len(kept)), make([]int, len(kept))
+		at := -1
+		for i, t := range times {
+			if at+1 < len(kept) && kept[at+1] == i {
+				at++
+				shown[at] = indexes[i]
+			}
+			delays[at] += t
+		}
+		parts, ends, err := encodeParts(shown, delays, palette)
+		clip := Clip{Frames: len(kept), GIFs: parts}
+		now, frame := 0, 0
+		for i, end := range ends {
+			for ; frame < end; frame++ {
+				now += delays[frame] * 10
+			}
+			clip.Ends = append(clip.Ends, now)
+			clip.Size += (len(parts[i]) + block - 1) / block * block
+		}
+		return clip, err
+	}
+	clip, err := encode(0)
+	if err != nil || clip.Size <= o.Size {
+		return clip, err
+	}
+	steady(frames, 28)
+	indexes = toIndexes(frames, palette)
+	low, high := 0.0, 32.0
+	if clip, err = encode(high); err != nil {
+		return Clip{}, err
+	}
+	if clip.Size > o.Size {
+		return Clip{}, fmt.Errorf("the video is too long: it needs %d KB, and the limit is %d KB", clip.Size/1024, o.Size/1024)
+	}
+	for range 8 {
+		limit := (low + high) / 2
+		next, err := encode(limit)
 		if err != nil {
 			return Clip{}, err
 		}
-		for _, t := range times[start:end] {
-			now += t * 10
+		if next.Size <= o.Size {
+			clip, high = next, limit
+		} else {
+			low = limit
 		}
-		clip.GIFs = append(clip.GIFs, data)
-		clip.Ends = append(clip.Ends, now)
-		start = end
 	}
 	return clip, nil
 }

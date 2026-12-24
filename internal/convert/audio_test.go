@@ -14,9 +14,6 @@ import (
 	"testing"
 )
 
-// second is the number of steps in one second.
-const second = 1000 / stepMS
-
 // tone returns one second of a note with overtones, like an instrument.
 func tone(pitch int) []float64 {
 	out := make([]float64, rate)
@@ -56,22 +53,45 @@ func TestTranscribeSilence(t *testing.T) {
 	}
 }
 
-// TestLongNoiseBecomesATrill checks loud noise, which has no melody.
-func TestLongNoiseBecomesATrill(t *testing.T) {
+// addNoise adds loud noise to a part of a sound.
+func addNoise(sound []float64, from, to int) {
 	random := rand.New(rand.NewPCG(1, 2))
-	noise := make([]float64, 2*rate)
-	for i := range noise {
-		noise[i] = random.NormFloat64() * 0.3
+	for i := from; i < to; i++ {
+		sound[i] += random.NormFloat64() * 0.5
 	}
-	line, _ := transcribe(noise)
-	trill := 0
-	for i := 5; i < len(line)-4; i++ {
-		if d := line[i] - line[i-1]; d == 1 || d == -1 {
-			trill++
-		}
+}
+
+// TestNoiseIsSilent checks loud noise without music.
+func TestNoiseIsSilent(t *testing.T) {
+	sound := make([]float64, 3*rate)
+	addNoise(sound, 0, len(sound))
+	if line, _ := transcribe(sound); share(line, pause) < 0.9 {
+		t.Errorf("got %v", line)
 	}
-	if trill < (len(line)-9)*6/10 {
-		t.Errorf("%d trill steps in %v", trill, line)
+}
+
+// TestEffectsDoNotCutANote adds four short, loud effects to a long note.
+func TestEffectsDoNotCutANote(t *testing.T) {
+	sound := slices.Concat(tone(67), tone(67), tone(67), tone(67))
+	for i := range 4 {
+		addNoise(sound, i*rate+rate/3, i*rate+rate/3+rate/8)
+	}
+	line, hits := transcribe(sound)
+	if share(line[2:len(line)-2], 67) != 1 {
+		t.Errorf("got %v", line)
+	}
+	if longest := slices.MaxFunc(toNotes(line, hits), func(a, b note) int { return a.steps - b.steps }); longest.steps < second {
+		t.Errorf("the longest note has %d steps", longest.steps)
+	}
+}
+
+// TestJoinShort checks short notes and pauses, and the start of the list.
+func TestJoinShort(t *testing.T) {
+	long := func(pitch int) []int { return slices.Repeat([]int{pitch}, 20) }
+	got := joinShort(slices.Concat([]int{60}, long(67), []int{70, 70}, long(67), make([]int, 14), long(72), make([]int, 15), long(72)))
+	want := slices.Concat([]int{60}, slices.Repeat([]int{67}, 56), long(72), make([]int, 15), long(72))
+	if !slices.Equal(got, want) {
+		t.Errorf("got  %v\nwant %v", got, want)
 	}
 }
 
@@ -200,7 +220,7 @@ func TestWAV(t *testing.T) {
 	}
 }
 
-// TestAudioWithRealFFmpeg reads a tone from a file, and only the time of one shot.
+// TestAudioWithRealFFmpeg reads a tone from a file, and only the time of one shot. The result is one octave higher.
 func TestAudioWithRealFFmpeg(t *testing.T) {
 	path := ffmpeg(t, "a.wav", "aevalsrc='0.4*sin(2*PI*if(lt(t,1),392,523.25)*t)':d=2:s=44100")
 	all, err := Audio(context.Background(), SystemExec, path, 24, nil)
@@ -211,14 +231,14 @@ func TestAudioWithRealFFmpeg(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if longest := slices.MaxFunc(late, func(a, b note) int { return a.steps - b.steps }); longest.pitch != 72 || longest.steps < 12 {
+	if longest := slices.MaxFunc(late, func(a, b note) int { return a.steps - b.steps }); longest.pitch != 84 || longest.steps < 12 {
 		t.Errorf("shot: %v", late)
 	}
 	pitches := map[int]int{}
 	for _, n := range all {
 		pitches[n.pitch] += n.steps
 	}
-	if pitches[67] < 16 || pitches[72] < 16 {
+	if pitches[79] < 16 || pitches[84] < 16 {
 		t.Errorf("full file: %v", all)
 	}
 	if _, err := Audio(context.Background(), SystemExec, path, 24, []Shot{{100, 200, 1, 0.5, 0.5}}); err == nil || !strings.Contains(err.Error(), "no audio") {

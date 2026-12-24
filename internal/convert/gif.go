@@ -75,8 +75,14 @@ func makePalette(frames []Frame) color.Palette {
 			half += box[cut].count
 			cut++
 		}
-		for cut > 1 && box[cut].rgb[axis] == box[cut-1].rgb[axis] {
-			cut--
+		if first := box[0].rgb[axis]; box[cut].rgb[axis] == first {
+			for box[cut].rgb[axis] == first {
+				cut++
+			}
+		} else {
+			for box[cut].rgb[axis] == box[cut-1].rgb[axis] {
+				cut--
+			}
 		}
 		boxes[best] = box[:cut]
 		boxes = append(boxes, box[cut:])

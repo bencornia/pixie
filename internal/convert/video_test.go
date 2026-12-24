@@ -133,6 +133,20 @@ func TestGradeUsesFullRangeAndBlack(t *testing.T) {
 	}
 }
 
+// TestGradeKeepsTheHue checks that more color does not turn orange lava into red.
+func TestGradeKeepsTheHue(t *testing.T) {
+	f := fill(1, 0.13, 0)
+	f[0] = [3]float64{0.8, 0.4, 0.2}
+	frames := []Frame{f}
+	grade(frames, 2.2)
+	if v := frames[0][5]; math.Abs(v[1]/v[0]-0.13) > 0.01 {
+		t.Errorf("orange is %v", v)
+	}
+	if v := frames[0][0]; v[2]/v[0] > 0.2 || math.Abs((v[0]-v[1])/(v[1]-v[2])-2) > 0.01 {
+		t.Errorf("pale orange is %v", v)
+	}
+}
+
 // TestSteadyIgnoresNoiseButNotSlowFades checks that a slow fade does not stop.
 func TestSteadyIgnoresNoiseButNotSlowFades(t *testing.T) {
 	frames := make([]Frame, 40)
@@ -216,6 +230,31 @@ func TestPaletteFitsManyColors(t *testing.T) {
 	}
 	if mean := total / float64(len(frames)*Width*Height); mean > 10 || worst > 40 {
 		t.Errorf("mean error %.1f, worst %.1f", mean, worst)
+	}
+}
+
+// TestPaletteKeepsRareColorsNextToCommonOnes checks a red video with some lava. Most
+// LEDs are shades of red with no green, and the orange ones still need many colors.
+func TestPaletteKeepsRareColorsNextToCommonOnes(t *testing.T) {
+	frames := make([]Frame, 40)
+	for i := range frames {
+		for led := range frames[i] {
+			frames[i][led] = [3]float64{float64(200 + (i*7+led)%56), 0, float64(led / 8 % 8)}
+			if led%4 == 0 {
+				frames[i][led] = [3]float64{255, float64((i*5 + led) % 200), 0}
+			}
+		}
+	}
+	palette := makePalette(frames)
+	worst := 0.0
+	for i, row := range toIndexes(frames, palette) {
+		for led, index := range row {
+			r, g, _, _ := palette[index].RGBA()
+			worst = max(worst, math.Abs(float64(r>>8)-frames[i][led][0])+math.Abs(float64(g>>8)-frames[i][led][1]))
+		}
+	}
+	if worst > 12 {
+		t.Errorf("a color is wrong by %.0f", worst)
 	}
 }
 

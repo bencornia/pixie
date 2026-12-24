@@ -98,8 +98,8 @@ func readShot(ctx context.Context, run Exec, path string, fps float64, s Shot) (
 	return r.frames, nil
 }
 
-// grade changes linear light to LED values from 0 to 255: more color, full
-// brightness for the brightest parts, and true black for the dark parts.
+// grade changes linear light to LED values from 0 to 255: more color, but the
+// same hue, full brightness for the brightest parts, and true black for the dark parts.
 func grade(frames []Frame, gamma float64) {
 	const (
 		saturation = 1.5
@@ -109,8 +109,12 @@ func grade(frames []Frame, gamma float64) {
 	for i := range frames {
 		for led, v := range frames[i] {
 			grey := (v[0] + v[1] + v[2]) / 3
+			boost := saturation
+			if low := min(v[0], v[1], v[2]); low < grey {
+				boost = min(saturation, grey/(grey-low))
+			}
 			for c := range 3 {
-				v[c] = min(max(grey+(v[c]-grey)*saturation, 0), 1)
+				v[c] = max(grey+(v[c]-grey)*boost, 0)
 			}
 			frames[i][led] = v
 			peaks = append(peaks, max(v[0], v[1], v[2]))

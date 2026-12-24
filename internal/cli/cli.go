@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/bencornia/pixie"
+	"github.com/bencornia/pixie/internal/convert"
 	"github.com/bencornia/pixie/internal/device"
 	"github.com/bencornia/pixie/internal/doctor"
 	"github.com/bencornia/pixie/internal/flash"
@@ -45,6 +46,8 @@ type App struct {
 	TimeAPI      func(context.Context) error
 	NGParts      func() []flash.Part
 	StockParts   func() []flash.Part
+	// Exec runs ffmpeg for the convert commands.
+	Exec convert.Exec
 }
 
 // SystemApp returns the App for the real computer.
@@ -73,6 +76,7 @@ func SystemApp() *App {
 		TimeAPI:     health.CheckTimeAPI,
 		NGParts:     pixie.NGParts,
 		StockParts:  pixie.StockParts,
+		Exec:        convert.SystemExec,
 	}
 }
 
@@ -87,7 +91,7 @@ func NewRoot(app *App) *cobra.Command {
 			"without a prompt, set PIXIE_USER and PIXIE_PASSWORD.",
 		SilenceUsage: true,
 	}
-	root.AddCommand(flashCmd(app), setupCmd(app), appCmd(app), doctorCmd(app), deviceCmd(app))
+	root.AddCommand(flashCmd(app), setupCmd(app), appCmd(app), convertCmd(app), doctorCmd(app), deviceCmd(app))
 	return root
 }
 

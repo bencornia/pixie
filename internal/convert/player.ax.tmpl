@@ -1,0 +1,59 @@
+# @name    {{.Name}}
+# @desc    A clip of {{.Seconds}} seconds, made with pixie convert. Needs the GIFs {{.Name}}-0 to {{.Name}}-{{.Last}}.
+# @version 1.0
+# @config  snd bool "Sound" default=true
+
+# Plays short GIFs one after the other, because the full clip in one GIF is too large for the memory of the clock.
+class Clip
+  var ends     # end time of each GIF in ms
+  var names    # icon name of each GIF
+  var cues     # start time of each tune in ms, from pixie convert audio
+  var tunes    # tune for each cue, in RTTTL
+  var start    # now_ms() at the first frame
+  var n        # GIF on the display
+  var c        # next cue
+
+  # Builds the tables once.
+  def init()
+    self.ends=[{{.Ends}}]
+    self.names=[]
+    for i : 0 .. self.ends.size()-1 self.names.push("{{.Name}}-"+str(i)) end
+    self.cues=[]
+    self.tunes=[]
+    self.on_show()
+  end
+
+  # Starts the clip from the beginning each time the app appears.
+  def on_show()
+    self.start=now_ms()
+    self.n=0
+    self.c=0
+  end
+
+  # Stops the sound when the clip leaves the display.
+  def on_hide()
+    sound.stop()
+  end
+
+  # Keeps the app on the display for the full clip.
+  def duration()
+    return self.ends[-1]
+  end
+
+  # Shows the GIF for the current time and starts each tune one time. A red dot means that a GIF cannot load.
+  def draw()
+    var t=now_ms()-self.start
+    if t>=self.ends[-1]
+      self.on_show()
+      t=0
+    end
+    while t>=self.ends[self.n] self.n+=1 end
+    clear()
+    if !icon(self.names[self.n],0,0) pixel(0,0,0xFF0000) end
+    if self.c<self.cues.size() && t>=self.cues[self.c]
+      if store.get("snd",true) sound.play({'rtttl': self.tunes[self.c]}) end
+      self.c+=1
+    end
+  end
+end
+return Clip()

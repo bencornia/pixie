@@ -57,6 +57,10 @@ func appDeployCmd(app *App) *cobra.Command {
 			if !appNameRe.MatchString(name) {
 				return fmt.Errorf("%q is not an app name; use 1 to 32 letters, digits, _ or -, and give it with --name", name)
 			}
+			icons, err := iconFiles(icons)
+			if err != nil {
+				return err
+			}
 			images := make([][]byte, len(icons))
 			for i, file := range icons {
 				if images[i], err = os.ReadFile(file); err != nil {
@@ -90,9 +94,38 @@ func appDeployCmd(app *App) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&host, "ip", "", "address of the clock (default: search the local network)")
 	cmd.Flags().StringVar(&name, "name", "", "app name (default: the file name without the extension)")
-	cmd.Flags().StringArrayVar(&icons, "icon", nil, "GIF or JPEG icon to upload for the script (repeat it for more icons)")
+	cmd.Flags().StringArrayVar(&icons, "icon", nil, "GIF or JPEG icon to upload for the script, or a folder of icons (repeat it for more icons)")
 	cmd.Flags().BoolVar(&show, "show", false, "show the app on the clock at once")
 	return cmd
+}
+
+// iconFiles replaces each folder in the list with the GIF and JPEG files in it.
+func iconFiles(paths []string) ([]string, error) {
+	var files []string
+	for _, path := range paths {
+		info, err := os.Stat(path)
+		if err != nil {
+			return nil, err
+		}
+		if !info.IsDir() {
+			files = append(files, path)
+			continue
+		}
+		entries, err := os.ReadDir(path)
+		if err != nil {
+			return nil, err
+		}
+		before := len(files)
+		for _, e := range entries {
+			if slices.Contains([]string{".gif", ".jpg", ".jpeg"}, strings.ToLower(filepath.Ext(e.Name()))) {
+				files = append(files, filepath.Join(path, e.Name()))
+			}
+		}
+		if len(files) == before {
+			return nil, fmt.Errorf("%s has no GIF or JPEG files", path)
+		}
+	}
+	return files, nil
 }
 
 // appListCmd returns the app list command, which prints every app with its state and its error.

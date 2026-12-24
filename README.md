@@ -39,6 +39,8 @@ Until then, `pixie` runs `esptool` through `sg dialout`.
 | `pixie app disable <name>...` | Turns apps off, also after a power cycle. Works for built-in apps. AWTRIX NG only.              |
 | `pixie app enable <name>...` | Turns apps on again. AWTRIX NG only.                                                             |
 | `pixie app remove <name>`    | Deletes a script with its saved data, or a pushed app. AWTRIX NG only.                           |
+| `pixie convert video <file>` | Writes an app that plays a video. Needs `ffmpeg`.                                                |
+| `pixie convert audio <file>` | Turns a melody into tunes for the buzzer. Needs `ffmpeg`.                                        |
 | `pixie device health`        | Reads the clock (firmware, Wi-Fi, battery, memory, time) and fails if its time can be wrong.     |
 | `pixie device login [--off]` | Sets the web login of the clock, or turns it off. AWTRIX NG only.                                |
 | `pixie doctor [--fix]`       | Checks esptool, the `dialout` group, the USB connection, and the clocks on the network.          |
@@ -75,12 +77,50 @@ pixie app deploy hello.ax --show
 ```
 
 - The app name is the file name without the extension. Use `--name` to change it.
-- `--icon sun.gif` uploads an icon for the script. Repeat it for more icons.
+- `--icon sun.gif` uploads an icon for the script. Repeat it for more icons, or give
+  a folder to upload all its GIF and JPEG files.
 - If the script has an error, `pixie` prints the message and the line. The script
   stays on the clock. Correct it and deploy it again.
 - `pixie app list` also shows the errors that occur later, while a script runs.
 - `pixie app remove` does not remove the icons, and it cannot remove a built-in app. Use
   `pixie app disable Battery` to turn a built-in app off. App names are case-sensitive.
+
+## Videos
+
+`pixie convert` makes an app from a video file. It needs `ffmpeg` on your `PATH`.
+
+```sh
+pixie convert video cat.mp4 --crop 0.6
+pixie app deploy cat/cat.ax --icon cat --show
+```
+
+Each LED shows the average color of its part of the frame. Large shapes, strong
+colors, and close-ups work best.
+
+- The clock loads a full GIF into its small memory, so the clip becomes GIFs of up to
+  2 seconds. The script plays them one after the other.
+- One minute of video needs 150 to 350 KB. The clock has 512 KB for all files.
+- `pixie app remove` does not remove the GIFs. Delete them in the web UI of the clock.
+- The display is wide (4:1). `--crop 0.6` keeps the middle 60% of the frame height, so
+  the picture gets less flat.
+- `--shots shots.txt` sets the crop for each shot, and leaves out all other frames:
+
+```
+# start end height x y    (frames, and parts of the frame from 0 to 1)
+0   40  0.65  0.5   0.5   # full width
+40  95  0.45  0.56  0.4   # close-up, right of the center
+```
+
+`pixie convert audio` adds tunes for the buzzer. Use the same `--shots` and `--fps`
+as for the video:
+
+```sh
+pixie convert audio cat.mp4 --app cat/cat.ax --preview cat.wav
+```
+
+The buzzer plays one tone at a time. A recording of one instrument can work, but
+speech, effects, and film music sound random. Listen to the `--preview` file first.
+To turn the sound off, use the **Sound** setting of the app in the web UI.
 
 ## Flashing
 
